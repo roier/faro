@@ -7,8 +7,8 @@ import {
   DEFAULT_ENDPOINT,
   auditBeacon,
   stripCloudflareBeacon,
-} from "../src/strip.mjs";
-import { MOBILE_CHROME_UA, verifyRumEndToEnd } from "../src/verify.mjs";
+} from "../dist/strip.mjs";
+import { MOBILE_CHROME_UA, verifyRumEndToEnd } from "../dist/verify.mjs";
 
 const { version: VERSION } = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),

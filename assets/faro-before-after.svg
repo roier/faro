@@ -1,0 +1,214 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-label="Faro Before vs After Benchmark: Cloudflare default beacon.min.js (Lighthouse 99, 3 legacy polyfills) vs Faro first-party /metrics.js (Lighthouse 100, 0 polyfills, -778 B raw, -193 B gzip, -195 B brotli)">
+  <style>
+    @keyframes ringPulse {
+      0%, 100% { opacity: 0.22; transform: scale(1); }
+      50% { opacity: 0.42; transform: scale(1.035); }
+    }
+    @keyframes beamSweep {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 0.92; }
+    }
+    @keyframes scanDash {
+      0% { stroke-dashoffset: 24; }
+      100% { stroke-dashoffset: 0; }
+    }
+    .pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: ringPulse 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+    .beam-flow {
+      animation: beamSweep 2.8s ease-in-out infinite;
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: scanDash 1.4s linear infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pulse-ring, .beam-flow, .flow-line {
+        animation: none;
+      }
+    }
+  </style>
+
+  <defs>
+    <pattern id="riso-grain" width="10" height="10" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#1E120D" opacity="0.085" />
+    </pattern>
+    <pattern id="vermilion-dots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.35" fill="#FE5226" opacity="0.22" />
+    </pattern>
+    <pattern id="emerald-dots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.35" fill="#146C3E" opacity="0.22" />
+    </pattern>
+  </defs>
+
+  <!-- Warm Risograph Butter Paper -->
+  <rect width="1200" height="540" fill="#FFF9D9" />
+  <rect width="1200" height="540" fill="url(#riso-grain)" />
+
+  <!-- Outer Print Frame -->
+  <rect x="24" y="24" width="1152" height="492" fill="none" stroke="#1E120D" stroke-width="2" />
+  <rect x="29" y="29" width="1142" height="482" fill="none" stroke="#103D78" stroke-width="1" opacity="0.5" />
+
+  <!-- Corner Registration Marks -->
+  <g stroke="#1E120D" stroke-width="1.5" fill="none">
+    <path d="M14 42 H34 M24 14 V34" />
+    <path d="M1166 42 H1186 M1176 14 V34" />
+    <path d="M14 498 H34 M24 506 V526" />
+    <path d="M1166 498 H1186 M1176 506 V526" />
+  </g>
+
+  <!-- Header Band -->
+  <g transform="translate(56, 52)">
+    <rect x="0" y="0" width="212" height="24" fill="#103D78" />
+    <text x="12" y="16" fill="#FFF9D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="1.8">ROIER LAB / BENCHMARK</text>
+
+    <text x="232" y="18" fill="#103D78" opacity="0.32" font-family="Georgia, 'Times New Roman', serif" font-size="23" font-weight="700" letter-spacing="-0.3">Minimal Yet Measurable Difference</text>
+    <text x="230" y="16" fill="#1E120D" font-family="Georgia, 'Times New Roman', serif" font-size="23" font-weight="700" letter-spacing="-0.3">Minimal Yet Measurable Difference</text>
+
+    <text x="1088" y="16" text-anchor="end" fill="#103D78" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="1">LIVE BEACON.MIN.JS · v1.1.0</text>
+    <line x1="0" y1="36" x2="1088" y2="36" stroke="#1E120D" stroke-width="1.5" />
+  </g>
+
+  <!-- LEFT PLATE: BEFORE (Cloudflare Default) -->
+  <g transform="translate(56, 108)">
+    <!-- Vermilion Halftone Offset Plate -->
+    <rect x="8" y="8" width="492" height="332" rx="6" fill="url(#vermilion-dots)" stroke="#FE5226" stroke-width="1.8" />
+    <!-- Primary Paper Card -->
+    <rect x="0" y="0" width="492" height="332" rx="6" fill="#FFF9D9" stroke="#1E120D" stroke-width="2.2" />
+
+    <!-- Top Label Bar -->
+    <rect x="0" y="0" width="492" height="40" rx="6" fill="#1E120D" />
+    <rect x="0" y="28" width="492" height="12" fill="#1E120D" />
+    <text x="18" y="25" fill="#FFF9D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" letter-spacing="1.2">BEFORE · CLOUDFLARE DEFAULT</text>
+    <rect x="390" y="9" width="84" height="22" rx="3" fill="#FE5226" />
+    <text x="432" y="24" text-anchor="middle" fill="#FFF9D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1">99 · FAIL</text>
+
+    <!-- Lighthouse Score Gauge: 99 -->
+    <g transform="translate(86, 118)">
+      <circle cx="0" cy="0" r="52" fill="#FE5226" opacity="0.1" />
+      <circle cx="0" cy="0" r="46" fill="none" stroke="#1E120D" stroke-opacity="0.14" stroke-width="7.5" />
+      <!-- 96% visual arc showing missing notch at top-right -->
+      <circle cx="0" cy="0" r="46" fill="none" stroke="#FE5226" stroke-width="7.5" stroke-linecap="round"
+        stroke-dasharray="272 18" transform="rotate(-82)" />
+      <text x="0" y="10" text-anchor="middle" fill="#FE5226" font-family="Georgia, 'Times New Roman', serif" font-size="42" font-weight="700">99</text>
+      <text x="0" y="27" text-anchor="middle" fill="#1E120D" opacity="0.72" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">PERF / 100</text>
+    </g>
+
+    <!-- Diagnostic Summary Next to Gauge -->
+    <g transform="translate(162, 66)">
+      <text x="0" y="14" fill="#FE5226" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="0.8">LIGHTHOUSE AUDIT FLAGGED</text>
+      <text x="0" y="38" fill="#1E120D" font-family="Georgia, 'Times New Roman', serif" font-size="21" font-weight="700">Legacy JavaScript</text>
+      <text x="0" y="58" fill="#1E120D" opacity="0.82" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="500">3 guarded ES polyfills in beacon.min.js</text>
+
+      <!-- Endpoint line -->
+      <rect x="0" y="72" width="308" height="24" rx="3" fill="#103D78" opacity="0.09" stroke="#103D78" stroke-opacity="0.35" stroke-width="1" />
+      <text x="10" y="88" fill="#103D78" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">3P · cloudflareinsights.com/cdn-cgi/rum</text>
+    </g>
+
+    <!-- Divider -->
+    <line x1="20" y1="184" x2="472" y2="184" stroke="#1E120D" stroke-opacity="0.22" stroke-width="1.2" />
+
+    <!-- Detected Polyfills Rows -->
+    <g transform="translate(20, 204)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+      <text x="0" y="0" fill="#1E120D" opacity="0.65" font-size="10.5" font-weight="700" letter-spacing="1">DETECTED POLYFILLS (3)</text>
+
+      <rect x="0" y="10" width="452" height="24" rx="3" fill="#FE5226" opacity="0.11" />
+      <text x="10" y="26" fill="#1E120D" font-weight="600">Array.prototype.findLast</text>
+      <text x="442" y="26" text-anchor="end" fill="#FE5226" font-weight="700">235 B · LEGACY</text>
+
+      <rect x="0" y="38" width="452" height="24" rx="3" fill="#FE5226" opacity="0.11" />
+      <text x="10" y="54" fill="#1E120D" font-weight="600">Array.prototype.at</text>
+      <text x="442" y="54" text-anchor="end" fill="#FE5226" font-weight="700">234 B · LEGACY</text>
+
+      <rect x="0" y="66" width="452" height="24" rx="3" fill="#FE5226" opacity="0.11" />
+      <text x="10" y="82" fill="#1E120D" font-weight="600">Array.prototype.includes</text>
+      <text x="442" y="82" text-anchor="end" fill="#FE5226" font-weight="700">297 B · LEGACY</text>
+    </g>
+
+    <!-- Bottom Payload Metrics Bar -->
+    <line x1="20" y1="304" x2="472" y2="304" stroke="#1E120D" stroke-opacity="0.22" stroke-width="1.2" />
+    <text x="20" y="322" fill="#1E120D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">RAW 31,853 B   ·   GZIP 10,260 B   ·   BR 9,322 B</text>
+  </g>
+
+  <!-- CENTER CONNECTOR: FARO TRANSFORM -->
+  <g transform="translate(558, 232)">
+    <line x1="4" y1="42" x2="78" y2="42" stroke="#103D78" stroke-width="2.4" class="flow-line" />
+    <polygon points="72,34 86,42 72,50" fill="#146C3E" class="beam-flow" />
+    <rect x="10" y="10" width="66" height="22" rx="3" fill="#103D78" />
+    <text x="43" y="25" text-anchor="middle" fill="#FFF9D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1.2">FARO</text>
+    <text x="43" y="68" text-anchor="middle" fill="#1E120D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">0.63 ms</text>
+  </g>
+
+  <!-- RIGHT PLATE: AFTER (Faro First-Party) -->
+  <g transform="translate(652, 108)">
+    <!-- Emerald Halftone Offset Plate -->
+    <rect x="8" y="8" width="492" height="332" rx="6" fill="url(#emerald-dots)" stroke="#146C3E" stroke-width="1.8" />
+    <!-- Primary Paper Card -->
+    <rect x="0" y="0" width="492" height="332" rx="6" fill="#FFF9D9" stroke="#1E120D" stroke-width="2.2" />
+
+    <!-- Top Label Bar -->
+    <rect x="0" y="0" width="492" height="40" rx="6" fill="#103D78" />
+    <rect x="0" y="28" width="492" height="12" fill="#103D78" />
+    <text x="18" y="25" fill="#FFF9D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" letter-spacing="1.2">AFTER · FARO /metrics.js</text>
+    <rect x="382" y="9" width="92" height="22" rx="3" fill="#146C3E" />
+    <text x="428" y="24" text-anchor="middle" fill="#FFF9D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1">100 · PASS</text>
+
+    <!-- Lighthouse Score Gauge: 100 -->
+    <g transform="translate(86, 118)">
+      <circle cx="0" cy="0" r="54" fill="#146C3E" opacity="0.2" class="pulse-ring" />
+      <circle cx="0" cy="0" r="46" fill="#FFF9D9" stroke="#146C3E" stroke-width="7.5" />
+      <text x="0" y="10" text-anchor="middle" fill="#146C3E" font-family="Georgia, 'Times New Roman', serif" font-size="40" font-weight="700">100</text>
+      <text x="0" y="27" text-anchor="middle" fill="#1E120D" opacity="0.72" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">PERF / 100</text>
+    </g>
+
+    <!-- Diagnostic Summary Next to Gauge -->
+    <g transform="translate(162, 66)">
+      <text x="0" y="14" fill="#146C3E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="0.8">LIGHTHOUSE AUDIT PASSED</text>
+      <text x="0" y="38" fill="#1E120D" font-family="Georgia, 'Times New Roman', serif" font-size="21" font-weight="700">0 Legacy Polyfills</text>
+      <text x="0" y="58" fill="#1E120D" opacity="0.82" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="500">Balanced strip · node --check PASS</text>
+
+      <!-- Endpoint line -->
+      <rect x="0" y="72" width="308" height="24" rx="3" fill="#146C3E" opacity="0.12" stroke="#146C3E" stroke-opacity="0.45" stroke-width="1" />
+      <text x="10" y="88" fill="#146C3E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">1P · POST /cdn-cgi/rum? -&gt; HTTP/2 204</text>
+    </g>
+
+    <!-- Divider -->
+    <line x1="20" y1="184" x2="472" y2="184" stroke="#1E120D" stroke-opacity="0.22" stroke-width="1.2" />
+
+    <!-- Stripped Polyfills Confirmation Rows -->
+    <g transform="translate(20, 204)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+      <text x="0" y="0" fill="#146C3E" font-size="10.5" font-weight="700" letter-spacing="1">STRIPPED CLEANLY (0 REMAINING)</text>
+
+      <rect x="0" y="10" width="452" height="24" rx="3" fill="#146C3E" opacity="0.1" />
+      <text x="10" y="26" fill="#1E120D" opacity="0.55" text-decoration="line-through">Array.prototype.findLast</text>
+      <text x="442" y="26" text-anchor="end" fill="#146C3E" font-weight="700">STRIPPED · -235 B</text>
+
+      <rect x="0" y="38" width="452" height="24" rx="3" fill="#146C3E" opacity="0.1" />
+      <text x="10" y="54" fill="#1E120D" opacity="0.55" text-decoration="line-through">Array.prototype.at</text>
+      <text x="442" y="54" text-anchor="end" fill="#146C3E" font-weight="700">STRIPPED · -234 B</text>
+
+      <rect x="0" y="66" width="452" height="24" rx="3" fill="#146C3E" opacity="0.1" />
+      <text x="10" y="82" fill="#1E120D" opacity="0.55" text-decoration="line-through">Array.prototype.includes</text>
+      <text x="442" y="82" text-anchor="end" fill="#146C3E" font-weight="700">STRIPPED · -297 B</text>
+    </g>
+
+    <!-- Bottom Payload Metrics Bar -->
+    <line x1="20" y1="304" x2="472" y2="304" stroke="#1E120D" stroke-opacity="0.22" stroke-width="1.2" />
+    <text x="20" y="322" fill="#146C3E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">RAW 31,075 B   ·   GZIP 10,067 B   ·   BR 9,127 B</text>
+  </g>
+
+  <!-- Bottom Editorial Delta Strip -->
+  <g transform="translate(56, 464)">
+    <line x1="0" y1="0" x2="1088" y2="0" stroke="#1E120D" stroke-width="1.5" />
+    <text x="0" y="26" fill="#146C3E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700" letter-spacing="0.5">RAW -778 B (-2.44%)</text>
+    <text x="190" y="26" fill="#FE5226" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700">/</text>
+    <text x="210" y="26" fill="#146C3E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700" letter-spacing="0.5">GZIP -193 B (-1.88%)</text>
+    <text x="410" y="26" fill="#FE5226" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700">/</text>
+    <text x="430" y="26" fill="#146C3E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700" letter-spacing="0.5">BROTLI -195 B (-2.09%)</text>
+    <text x="648" y="26" fill="#FE5226" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700">/</text>
+    <text x="668" y="26" fill="#103D78" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700" letter-spacing="0.5">LIGHTHOUSE 99 -&gt; 100</text>
+    <text x="1088" y="26" text-anchor="end" fill="#1E120D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">lab.roier.systems/faro</text>
+  </g>
+</svg>

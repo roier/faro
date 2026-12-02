@@ -1,6 +1,6 @@
 {
   "name": "@roier/faro",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Fix Lighthouse 'Legacy JavaScript' with Cloudflare Web Analytics — Framework-agnostic Cloudflare Worker + zero-dependency CLI",
   "license": "MIT",
   "author": "Roier <https://lab.roier.systems>",
@@ -21,34 +21,53 @@
     "performance",
     "core-web-vitals",
     "cloudflare-workers",
-    "cli"
+    "cli",
+    "typescript"
   ],
   "type": "module",
-  "main": "./src/strip.mjs",
-  "types": "./src/strip.d.ts",
+  "main": "./dist/strip.mjs",
+  "module": "./dist/strip.mjs",
+  "types": "./dist/strip.d.ts",
   "bin": {
     "faro": "./bin/faro.mjs"
   },
   "exports": {
     ".": {
-      "types": "./src/strip.d.ts",
-      "import": "./src/strip.mjs",
-      "default": "./src/strip.mjs"
+      "types": "./dist/strip.d.ts",
+      "import": "./dist/strip.mjs",
+      "default": "./dist/strip.mjs"
+    },
+    "./verify": {
+      "types": "./dist/verify.d.ts",
+      "import": "./dist/verify.mjs",
+      "default": "./dist/verify.mjs"
     },
     "./worker": "./worker/index.js"
   },
   "files": [
+    "dist",
     "src",
     "bin",
     "worker",
+    "benchmarks",
     "assets",
     "README.md",
+    "CHANGELOG.md",
+    "ROADMAP.md",
     "LICENSE"
   ],
   "engines": {
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test test/faro.test.mjs"
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/faro.test.mjs",
+    "benchmark": "node benchmarks/run.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "esbuild": "^0.27.4",
+    "typescript": "^5.9.3"
   }
 }

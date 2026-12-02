@@ -11,13 +11,13 @@ import {
   DEFAULT_BEACON_URL,
   auditBeacon,
   stripCloudflareBeacon,
-} from "../src/strip.mjs";
+} from "../dist/strip.mjs";
 import {
   checkCspCompatibility,
   checkMetricsHeaders,
   extractMetaCsp,
   inspectBeaconHtml,
-} from "../src/verify.mjs";
+} from "../dist/verify.mjs";
 import worker from "../worker/index.js";
 
 const execFileAsync = promisify(execFile);
@@ -74,6 +74,12 @@ describe("Faro core engine (live Cloudflare beacon.min.js)", () => {
       stripped.savedBytes > 500,
       `Expected meaningful byte reduction, got ${stripped.savedBytes} B`,
     );
+    assert.equal(stripped.matches.length, stripped.strippedCount);
+    for (const match of stripped.matches) {
+      assert.equal(typeof match.target, "string");
+      assert.ok(match.bytes > 0, `Expected positive byte length for ${match.target}`);
+      assert.ok(["defineProperty", "ifBlock", "directAssign"].includes(match.kind));
+    }
 
     const afterAudit = auditBeacon(stripped.code);
     assert.deepEqual(afterAudit.remainingPolyfills, []);

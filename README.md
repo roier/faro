@@ -22,6 +22,39 @@ Cloudflare's default edge-injected `https://static.cloudflareinsights.com/beacon
 
 ---
 
+## Minimal Yet Measurable Difference: `99 -> 100`
+
+<p align="center">
+  <img src="./assets/faro-diff.gif" alt="Animated before vs after diff: Cloudflare default beacon.min.js (Lighthouse 99, 3 legacy polyfills) transformed by Faro into first-party /metrics.js (Lighthouse 100, 0 polyfills, -778 B raw)" width="100%" />
+</p>
+
+<p align="center">
+  <img src="./assets/faro-before-after.svg" alt="High-DPI Before vs After comparison plate: Cloudflare beacon.min.js (99 FAIL) vs Faro /metrics.js (100 PASS)" width="100%" />
+</p>
+
+Measured directly against live `https://static.cloudflareinsights.com/beacon.min.js` via `npm run benchmark` ([full methodology & polyfill breakdown -> `benchmarks/README.md`](./benchmarks/README.md)):
+
+| Metric | Cloudflare Default (`beacon.min.js`) | Faro First-Party (`/metrics.js`) | Delta |
+| :--- | ---: | ---: | ---: |
+| **Raw size** | 31,853 B (31.11 KiB) | 31,075 B (30.35 KiB) | **-778 B (-2.44%)** |
+| **Gzip (level 9)** | 10,260 B (10.02 KiB) | 10,067 B (9.83 KiB) | **-193 B (-1.88%)** |
+| **Brotli (q=11)** | 9,322 B (9.10 KiB) | 9,127 B (8.91 KiB) | **-195 B (-2.09%)** |
+| **Legacy JS polyfills** | 3 (`Array.prototype.findLast`, `at`, `includes`) | **0** | **-3 polyfills** |
+| **RUM ingest endpoint** | `cloudflareinsights.com/cdn-cgi/rum` (3P) | `/cdn-cgi/rum` (1P, `HTTP/2 204`) | **Same-origin** |
+| **Strip latency (p50)** | — | **~0.63 ms** | **Sub-millisecond** |
+| **Lighthouse `legacy-javascript`** | FAIL (flagged) | **PASS (0 warnings)** | **Clean** |
+| **Lighthouse Performance** | **99 / 100** | **100 / 100** | **+1 pt** |
+
+Reproduce these exact numbers on your machine anytime:
+
+```bash
+npm run benchmark
+# or machine-readable JSON:
+node benchmarks/run.mjs --json
+```
+
+---
+
 ## Mode 1 — Zero-Build Cloudflare Worker (Any Stack)
 
 Ideal for WordPress, Webflow, Shopify, Rails, Go, static hosts, or anywhere you don't want to touch a build pipeline. The Worker intercepts `GET /metrics.js`, fetches & caches `beacon.min.js` at Cloudflare Edge (`cf: { cacheTtl: 86400 }`), strips legacy polyfills on the fly, and returns a cacheable first-party script.
@@ -45,7 +78,7 @@ X-Content-Type-Options: nosniff
 
 ## Mode 2 — Zero-Dependency CLI (Build-Time / CI)
 
-Generate a clean `public/metrics.js` during your build step — works with Node.js >= 18 and requires **zero** dependencies:
+Generate a clean `public/metrics.js` during your build step — works with Node.js >= 18 and requires **zero** runtime dependencies:
 
 ```bash
 npx github:roier/faro --out public/metrics.js
@@ -62,6 +95,7 @@ npx github:roier/faro --out public/metrics.js
 | `--verify <url-or-file>` | — | Audit a local file or live URL (sends Mobile Chrome UA) |
 | `--verify-rum <url>` | — | End-to-end check: HTML + CSP, `/metrics.js` headers, and `POST /cdn-cgi/rum?` (`HTTP 204`) |
 | `--json` | `false` | Emit machine-readable JSON output |
+| `-v, --version` | — | Print Faro version |
 | `-h, --help` | — | Show CLI help |
 
 ---
@@ -129,39 +163,50 @@ curl -i -X POST "https://example.com/cdn-cgi/rum?" \
 
 ---
 
-## Programmatic API (ESM + TypeScript)
+## Programmatic API (ESM + Strict TypeScript)
+
+Built from strict TypeScript (`src/strip.ts`, `src/verify.ts`, `worker/index.ts`) with emitted `.d.ts` declarations (`StripOptions`, `StripResult`, `BeaconAudit`, `PolyfillMatch`) and **zero runtime dependencies**:
 
 ```ts
 import {
   stripCloudflareBeacon,
   auditBeacon,
   DEFAULT_BEACON_URL,
+  type StripOptions,
+  type StripResult,
+  type BeaconAudit,
+  type PolyfillMatch,
 } from "@roier/faro";
 
 const raw = await fetch(DEFAULT_BEACON_URL).then((r) => r.text());
-const result = stripCloudflareBeacon(raw, { endpoint: "/cdn-cgi/rum" });
+const options: StripOptions = { endpoint: "/cdn-cgi/rum" };
+const result: StripResult = stripCloudflareBeacon(raw, options);
 
 console.log({
   originalBytes: result.originalBytes,
   strippedBytes: result.strippedBytes,
   savedBytes: result.savedBytes,
-  remainingPolyfills: result.remainingPolyfills, // []
-  hasEndpoint: result.hasEndpoint,               // true
+  matches: result.matches as PolyfillMatch[],     // [{ target, kind, bytes }, ...]
+  remainingPolyfills: result.remainingPolyfills,  // []
+  hasEndpoint: result.hasEndpoint,                // true
 });
 
 // Audit an existing script without mutating it
-const report = auditBeacon(result.code);
+const report: BeaconAudit = auditBeacon(result.code);
 ```
 
 ---
 
-## Development & Tests
+## Development, Build & Tests
 
 ```bash
-npm test
+npm run typecheck   # Strict TypeScript check (tsc --noEmit)
+npm run build       # Emits dist/strip.{mjs,d.ts}, dist/verify.{mjs,d.ts}, worker/index.js
+npm test            # Live Cloudflare beacon.min.js + Worker + CLI + --verify-rum suite
+npm run benchmark   # Reproducible raw / gzip / brotli / latency benchmark
 ```
 
-Runs automated tests against the **real live** `https://static.cloudflareinsights.com/beacon.min.js` (with an automatic offline fixture fallback), validating syntax with `node --check`, verifying `remainingPolyfills.length === 0`, checking `/cdn-cgi/rum`, and testing both the Cloudflare Worker and CLI end-to-end.
+`npm test` runs automated checks against the **real live** `https://static.cloudflareinsights.com/beacon.min.js` (with an automatic offline fixture fallback), validating syntax with `node --check`, verifying `remainingPolyfills.length === 0`, checking `/cdn-cgi/rum`, and testing both the Cloudflare Worker and CLI end-to-end.
 
 ---
 
