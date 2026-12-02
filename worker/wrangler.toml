@@ -1,0 +1,16 @@
+name = "faro-beacon"
+main = "index.js"
+compatibility_date = "2026-01-01"
+
+# Attach this Worker to /metrics.js on any domain proxied through Cloudflare.
+# Works with WordPress, Webflow, Shopify, static HTML, Rails, Go, Next.js — zero build step.
+#
+# routes = [
+#   { pattern = "example.com/metrics.js", zone_name = "example.com" },
+#   { pattern = "www.example.com/metrics.js", zone_name = "example.com" }
+# ]
+
+[vars]
+FARO_PATH = "/metrics.js"
+FARO_ENDPOINT = "/cdn-cgi/rum"
+# FARO_UPSTREAM = "https://static.cloudflareinsights.com/beacon.min.js"

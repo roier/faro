@@ -1,0 +1,54 @@
+{
+  "name": "@roier/faro",
+  "version": "1.0.0",
+  "description": "Fix Lighthouse 'Legacy JavaScript' with Cloudflare Web Analytics — Framework-agnostic Cloudflare Worker + zero-dependency CLI",
+  "license": "MIT",
+  "author": "Roier <https://roier.dev>",
+  "homepage": "https://roier.dev/lab#faro",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/roier/faro.git"
+  },
+  "bugs": {
+    "url": "https://github.com/roier/faro/issues"
+  },
+  "keywords": [
+    "cloudflare",
+    "web-analytics",
+    "lighthouse",
+    "legacy-javascript",
+    "beacon",
+    "performance",
+    "core-web-vitals",
+    "cloudflare-workers",
+    "cli"
+  ],
+  "type": "module",
+  "main": "./src/strip.mjs",
+  "types": "./src/strip.d.ts",
+  "bin": {
+    "faro": "./bin/faro.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/strip.d.ts",
+      "import": "./src/strip.mjs",
+      "default": "./src/strip.mjs"
+    },
+    "./worker": "./worker/index.js"
+  },
+  "files": [
+    "src",
+    "bin",
+    "worker",
+    "assets",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/faro.test.mjs"
+  }
+}

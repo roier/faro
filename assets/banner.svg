@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-label="Faro — Strip Legacy JavaScript from Cloudflare Web Analytics by Roier Lab">
+  <defs>
+    <pattern id="paper-grain" width="10" height="10" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#1E120D" opacity="0.09" />
+    </pattern>
+    <pattern id="cobalt-dots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.4" fill="#103D78" opacity="0.24" />
+    </pattern>
+    <clipPath id="beacon-frame">
+      <rect x="650" y="64" width="474" height="292" rx="6" />
+    </clipPath>
+  </defs>
+
+  <!-- Warm Risograph Paper -->
+  <rect width="1200" height="420" fill="#FFF9D9" />
+  <rect width="1200" height="420" fill="url(#paper-grain)" />
+
+  <!-- Outer print border -->
+  <rect x="28" y="28" width="1144" height="364" fill="none" stroke="#1E120D" stroke-width="2" />
+  <rect x="33" y="33" width="1134" height="354" fill="none" stroke="#103D78" stroke-width="1" opacity="0.55" />
+
+  <!-- Corner registration marks -->
+  <g stroke="#1E120D" stroke-width="1.5" fill="none">
+    <path d="M18 46 H38 M28 18 V38" />
+    <path d="M1162 46 H1182 M1172 18 V38" />
+    <path d="M18 374 H38 M28 382 V402" />
+    <path d="M1162 374 H1182 M1172 382 V402" />
+  </g>
+
+  <!-- Left Editorial Block -->
+  <g transform="translate(76, 86)">
+    <!-- Lab badge -->
+    <rect x="0" y="0" width="144" height="26" fill="#103D78" />
+    <text x="12" y="17.5" fill="#FFF9D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" letter-spacing="2.2">ROIER LAB / 02</text>
+
+    <!-- Risograph misregistered title -->
+    <text x="4" y="138" fill="#103D78" opacity="0.38" font-family="Georgia, 'Times New Roman', serif" font-size="108" font-weight="700" letter-spacing="-3">Faro</text>
+    <text x="0" y="134" fill="#1E120D" font-family="Georgia, 'Times New Roman', serif" font-size="108" font-weight="700" letter-spacing="-3">Faro</text>
+
+    <!-- Subtitle -->
+    <text x="2" y="178" fill="#1E120D" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="20" font-weight="500" letter-spacing="-0.2">Clean Cloudflare Web Analytics beacon for Lighthouse 100.</text>
+
+    <!-- Spec strip -->
+    <g transform="translate(0, 214)">
+      <line x1="0" y1="0" x2="528" y2="0" stroke="#1E120D" stroke-width="1.5" />
+      <text x="0" y="28" fill="#1E120D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" letter-spacing="0.7">0 LEGACY JS</text>
+      <text x="118" y="28" fill="#FE5226" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">/</text>
+      <text x="138" y="28" fill="#1E120D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" letter-spacing="0.7">CLOUDFLARE WORKER</text>
+      <text x="314" y="28" fill="#FE5226" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700">/</text>
+      <text x="334" y="28" fill="#1E120D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" letter-spacing="0.7">ZERO-DEP CLI</text>
+    </g>
+  </g>
+
+  <!-- Right Lighthouse Beam Print Plate -->
+  <g>
+    <!-- Cobalt offset plate -->
+    <rect x="658" y="72" width="474" height="292" rx="6" fill="url(#cobalt-dots)" stroke="#103D78" stroke-width="2" />
+    <!-- Primary card -->
+    <rect x="650" y="64" width="474" height="292" rx="6" fill="#FFF9D9" stroke="#1E120D" stroke-width="2.2" />
+
+    <g clip-path="url(#beacon-frame)">
+      <!-- Night sea band in cobalt -->
+      <rect x="650" y="268" width="474" height="88" fill="#103D78" opacity="0.14" />
+      <line x1="650" y1="268" x2="1124" y2="268" stroke="#103D78" stroke-width="1.8" />
+
+      <!-- Lighthouse sweeping beams in vermilion -->
+      <polygon points="784,158 1124,84 1124,186" fill="#FE5226" opacity="0.76" />
+      <polygon points="784,158 1124,196 1124,234" fill="#FE5226" opacity="0.28" />
+      <polygon points="764,158 650,126 650,174" fill="#FE5226" opacity="0.24" />
+
+      <!-- Lighthouse tower (cobalt + ink offset print) -->
+      <g transform="translate(744, 126)">
+        <!-- Cobalt offset plate -->
+        <polygon points="18,46 46,46 56,144 8,144" fill="#103D78" opacity="0.25" transform="translate(4, 3)" />
+        <!-- Tower body -->
+        <polygon points="16,46 44,46 54,144 6,144" fill="#FFF9D9" stroke="#1E120D" stroke-width="2.4" />
+        <!-- Cobalt horizontal signal stripes -->
+        <polygon points="14,72 46,72 48.5,94 11.5,94" fill="#103D78" />
+        <polygon points="9.5,114 50.5,114 53,136 7,136" fill="#103D78" />
+        <!-- Gallery deck -->
+        <rect x="10" y="40" width="40" height="7" fill="#1E120D" />
+        <!-- Lantern room -->
+        <rect x="17" y="18" width="26" height="22" fill="#FE5226" stroke="#1E120D" stroke-width="2.2" />
+        <!-- Bright lantern core -->
+        <circle cx="30" cy="29" r="6" fill="#FFF9D9" />
+        <!-- Dome roof -->
+        <path d="M15 18 Q30 2 45 18 Z" fill="#1E120D" />
+        <line x1="30" y1="2" x2="30" y2="8" stroke="#1E120D" stroke-width="2.2" />
+      </g>
+
+      <!-- Sea horizon wave strokes -->
+      <g stroke="#103D78" stroke-width="2" fill="none" stroke-linecap="round">
+        <path d="M674 290 Q704 282 734 290 T794 290 T854 290 T914 290 T974 290 T1034 290 T1094 290" />
+        <path d="M698 312 Q728 304 758 312 T818 312 T878 312 T938 312 T998 312 T1058 312" opacity="0.65" />
+      </g>
+
+      <!-- Telemetry badges -->
+      <text x="668" y="92" fill="#103D78" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="1.4">GET /metrics.js -&gt; POST /cdn-cgi/rum</text>
+      <rect x="976" y="218" width="128" height="32" rx="4" fill="#1E120D" />
+      <text x="990" y="238.5" fill="#FFF9D9" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" letter-spacing="1">PERF: 100</text>
+      <text x="668" y="340" fill="#1E120D" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.8">HTTP/2 204 · 0 POLYFILLS · SAME-ORIGIN</text>
+    </g>
+  </g>
+</svg>
