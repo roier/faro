@@ -1,8 +1,8 @@
 export declare const DEFAULT_BEACON_URL: "https://static.cloudflareinsights.com/beacon.min.js";
 export declare const DEFAULT_ENDPOINT: "/cdn-cgi/rum";
-export declare const LEGACY_TARGETS: readonly ["Array.prototype.at", "Array.prototype.findLast", "Array.prototype.findLastIndex", "Array.prototype.flat", "Array.prototype.flatMap", "Array.prototype.includes", "String.prototype.at", "String.prototype.startsWith", "String.prototype.endsWith", "String.prototype.includes", "Object.hasOwn"];
+export declare const LEGACY_TARGETS: readonly ["Array.prototype.at", "Array.prototype.findLast", "Array.prototype.findLastIndex", "Array.prototype.flat", "Array.prototype.flatMap", "Array.prototype.includes", "Array.prototype.toReversed", "Array.prototype.toSorted", "Array.prototype.toSpliced", "String.prototype.at", "String.prototype.startsWith", "String.prototype.endsWith", "String.prototype.includes", "String.prototype.replaceAll", "Object.hasOwn", "Object.fromEntries"];
 export type LegacyTarget = (typeof LEGACY_TARGETS)[number];
-export type PolyfillPatternKind = "defineProperty" | "ifBlock" | "directAssign";
+export type PolyfillPatternKind = "defineProperty" | "ifBlock" | "ternary" | "guardedIife" | "guardedAssign" | "directAssign";
 export interface PolyfillMatch {
     /** Target prototype or global property name (e.g. "Array.prototype.at"). */
     readonly target: string;

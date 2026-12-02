@@ -10,6 +10,12 @@
   <a href="https://lab.roier.systems"><strong>Full Roier Lab Suite</strong></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/roier/faro/actions/workflows/ci.yml">
+    <img src="https://github.com/roier/faro/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+</p>
+
 # Faro
 
 **Fix Lighthouse "Legacy JavaScript" with Cloudflare Web Analytics — Framework-Agnostic Cloudflare Worker + Zero-Dependency CLI.**
@@ -100,11 +106,64 @@ npx github:roier/faro --out public/metrics.js
 
 ---
 
+## Mode 3 — Reusable GitHub Action (`uses: roier/faro@v1`)
+
+Generate a fresh, syntax-checked `/metrics.js` in any repository's CI workflow (zero `npm install`, zero runtime dependencies) and optionally run post-deploy `--verify` or `--verify-rum` checks:
+
+```yaml
+- name: Generate stripped /metrics.js
+  id: faro
+  uses: roier/faro@v1
+  with:
+    out: public/metrics.js
+    endpoint: /cdn-cgi/rum
+
+- name: Log byte savings
+  run: |
+    echo "Saved ${{ steps.faro.outputs.saved-bytes }} B (${{ steps.faro.outputs.stripped-count }} polyfills)"
+```
+
+Run post-deploy end-to-end verification (HTML + CSP + `/metrics.js` headers + `POST /cdn-cgi/rum?` `HTTP 204`):
+
+```yaml
+- name: Verify live site RUM pipeline
+  uses: roier/faro@v1
+  with:
+    out: ""
+    verify-rum: https://example.com
+```
+
+| Input | Default | Description |
+| :--- | :--- | :--- |
+| `out` | `public/metrics.js` | Output path for stripped `/metrics.js` (pass `""` to skip build and only verify) |
+| `endpoint` | `/cdn-cgi/rum` | Same-origin RUM ingest endpoint |
+| `source` | `https://static.cloudflareinsights.com/beacon.min.js` | Upstream beacon URL |
+| `verify-url` | `""` | Optional live URL for `faro --verify` |
+| `verify-rum` | `""` | Optional live URL for full `faro --verify-rum` check |
+| `node-version` | `22` | Node.js version (`>= 18`) |
+
+**Outputs**: `saved-bytes`, `stripped-count`, `out-path`, `remaining-polyfills`.
+
+---
+
+## Edge & Deployment Templates (`examples/`)
+
+Drop-in, copy-paste templates for serving first-party `/metrics.js` at the edge and toggling Cloudflare auto-injection safely:
+
+| Platform / Guide | Template |
+| :--- | :--- |
+| **Cloudflare Pages Functions** (`functions/metrics.ts` & `functions/metrics.js` with `cf.cacheTtl` + `X-Faro-Saved-Bytes`) | [`examples/cloudflare-pages.md`](./examples/cloudflare-pages.md) |
+| **Netlify Edge Functions** (`netlify/edge-functions/metrics.ts` with durable CDN caching) | [`examples/netlify-edge.md`](./examples/netlify-edge.md) |
+| **Vercel Edge** (App Router `app/metrics.js/route.ts` & standalone `middleware.ts`) | [`examples/vercel-edge.md`](./examples/vercel-edge.md) |
+| **Cloudflare API Auto-Injection Toggle** (idempotent dry-run script + `curl` guide keeping `/cdn-cgi/rum` active) | [`examples/disable-auto-inject.md`](./examples/disable-auto-inject.md) |
+
+---
+
 ## Complete 3-Step Setup
 
 ### Step 1: Serve `/metrics.js`
 
-Deploy the **Cloudflare Worker** on `<yourdomain>/metrics.js` (Mode 1), or generate `public/metrics.js` during build with the **CLI** (Mode 2).
+Deploy the **Cloudflare Worker** on `<yourdomain>/metrics.js` (Mode 1), use an **Edge template** ([`examples/`](./examples/cloudflare-pages.md)), or generate `public/metrics.js` during build with the **CLI** (Mode 2) or **GitHub Action** (Mode 3).
 
 ### Step 2: Load First-Party `/metrics.js` in `<head>` or `<body>`
 
@@ -123,7 +182,7 @@ Replace or omit Cloudflare's third-party snippet and include your site token (fi
 Disable automatic script injection so Cloudflare Edge stops appending `static.cloudflareinsights.com/beacon.min.js` to your HTML, while keeping the same-origin `/cdn-cgi/rum` collector active (`HTTP/2 204`):
 
 - **Dashboard**: Cloudflare Dashboard -> **Web Analytics** -> select your site -> **Manage site** -> **Disable automatic setup** (keep the site active so `/cdn-cgi/rum` continues collecting).
-- **Cloudflare API**:
+- **Cloudflare API** (see full idempotent script in [`examples/disable-auto-inject.md`](./examples/disable-auto-inject.md)):
   1. Set `enabled: false` on the zone RUM site (`PUT /accounts/${CLOUDFLARE_ACCOUNT_ID}/rum/site_info/${SITE_TAG}` with `{"zone_tag":"<ZONE_ID>","auto_install":true,"enabled":false}`).
   2. Set `inclusive: false` on the RUM ruleset rule (`PUT /accounts/${CLOUDFLARE_ACCOUNT_ID}/rum/v2/${RULESET_ID}/rule/${RULE_ID}` with `{"host":"*","paths":["*"],"inclusive":false,"is_paused":false}`).
 

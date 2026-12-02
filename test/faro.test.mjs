@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   DEFAULT_BEACON_URL,
+  LEGACY_TARGETS,
   auditBeacon,
+  findRemainingPolyfills,
   stripCloudflareBeacon,
 } from "../dist/strip.mjs";
 import {
@@ -25,6 +27,31 @@ const execFileAsync = promisify(execFile);
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const binPath = path.join(rootDir, "bin/faro.mjs");
 
+const ALLOWED_PATTERN_KINDS = new Set([
+  "defineProperty",
+  "ifBlock",
+  "ternary",
+  "guardedIife",
+  "guardedAssign",
+  "directAssign",
+]);
+
+/**
+ * Validates JavaScript syntax via `node --check` using a temporary file.
+ * @param {string} code
+ * @param {string} label
+ */
+async function assertValidJsSyntax(code, label) {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "faro-syntax-"));
+  const filePath = path.join(tmpDir, `${label}.js`);
+  try {
+    await fs.writeFile(filePath, code, "utf8");
+    execFileSync(process.execPath, ["--check", filePath], { stdio: "pipe" });
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+}
+
 // Realistic fallback fixture modeled on live Cloudflare beacon.min.js
 const FALLBACK_FIXTURE = `!(function(){
   function send(d){var o=new XMLHttpRequest;o.open("POST","https://cloudflareinsights.com/cdn-cgi/rum",!0);o.send(d)}
@@ -37,11 +64,125 @@ const FALLBACK_FIXTURE = `!(function(){
   window.__cfBeacon={send:send};
 })();`;
 
+/**
+ * Snapshot fixtures covering historical Cloudflare beacon versions, ES2022-ES2024
+ * guarded helpers, and tricky minified ternary/IIFE/comma-expression shapes.
+ * @type {ReadonlyArray<{
+ *   name: string;
+ *   source: string;
+ *   expectedTargets: ReadonlyArray<string>;
+ *   expectedKinds: ReadonlyArray<string>;
+ *   endpoint?: string;
+ * }>}
+ */
+const REGRESSION_FIXTURES = [
+  {
+    name: "historical-beacon-2023-escaped-rum",
+    source: `!function(){
+      var u="https:\\/\\/cloudflareinsights.com\\/cdn-cgi\\/rum";
+      if(!Array.prototype.includes){Array.prototype.includes=function(t,e){return this.indexOf(t,e)!==-1}}
+      if(typeof Object.hasOwn!=="function"){Object.defineProperty(Object,"hasOwn",{value:function(o,k){return Object.prototype.hasOwnProperty.call(o,k)}})}
+      if(!Array.prototype.flat){Array.prototype.flat=function(){return this.reduce(function(a,b){return a.concat(b)},[])}}
+      return u;
+    }();`,
+    expectedTargets: [
+      "Array.prototype.includes",
+      "Object.hasOwn",
+      "Array.prototype.flat",
+    ],
+    expectedKinds: ["ifBlock"],
+  },
+  {
+    name: "es2022-es2024-guarded-helpers-with-regex-literal",
+    source: `!(function(){
+      var rum="https://cloudflareinsights.com/cdn-cgi/rum";
+      "function"!=typeof Array.prototype.at&&Object.defineProperty(Array.prototype,"at",{value:function(i){var k=Math.trunc(i)||0;return k<0&&(k+=this.length),k<0||k>=this.length?void 0:this[k]}}),
+      "function"!=typeof Array.prototype.findLast&&Object.defineProperty(Array.prototype,"findLast",{value:function(fn){for(var i=this.length-1;i>=0;i--)if(fn(this[i],i,this))return this[i]}}),
+      "function"!=typeof Array.prototype.findLastIndex&&Object.defineProperty(Array.prototype,"findLastIndex",{value:function(fn){for(var i=this.length-1;i>=0;i--)if(fn(this[i],i,this))return i;return -1}}),
+      "function"!=typeof Array.prototype.includes&&Object.defineProperty(Array.prototype,"includes",{value:function(x){return this.indexOf(x)>=0}}),
+      "function"!=typeof Array.prototype.toReversed&&Object.defineProperty(Array.prototype,"toReversed",{value:function(){return this.slice().reverse()}}),
+      "function"!=typeof Array.prototype.toSorted&&Object.defineProperty(Array.prototype,"toSorted",{value:function(cmp){return this.slice().sort(cmp)}}),
+      "function"!=typeof Object.hasOwn&&Object.defineProperty(Object,"hasOwn",{value:function(o,k){return Object.prototype.hasOwnProperty.call(o,k)}}),
+      "function"!=typeof String.prototype.replaceAll&&Object.defineProperty(String.prototype,"replaceAll",{value:function(s,r){var esc=s.replace(/[.*+?^$\{}()|[\\]\\\\]/g,"\\\\$&").replace(/'/g,"\\'");return this.replace(new RegExp(esc,"g"),r)}});
+      return rum;
+    })();`,
+    expectedTargets: [
+      "Array.prototype.at",
+      "Array.prototype.findLast",
+      "Array.prototype.findLastIndex",
+      "Array.prototype.includes",
+      "Array.prototype.toReversed",
+      "Array.prototype.toSorted",
+      "Object.hasOwn",
+      "String.prototype.replaceAll",
+    ],
+    expectedKinds: ["defineProperty"],
+  },
+  {
+    name: "minified-ternaries-and-comma-expressions",
+    source: `!(function(){
+      var u="https://cloudflareinsights.com/cdn-cgi/rum",ok=1;
+      "function"!=typeof Array.prototype.toReversed?Object.defineProperty(Array.prototype,"toReversed",{value:function(){return this.slice().reverse()}}):void 0,
+      "function"==typeof Array.prototype.toSorted?void 0:Object.defineProperty(Array.prototype,"toSorted",{value:function(c){return this.slice().sort(c)}}),
+      !Object.hasOwn?(Object.hasOwn=function(o,k){return Object.prototype.hasOwnProperty.call(o,k)}):0,
+      String.prototype.replaceAll?void 0:String.prototype.replaceAll=function(a,b){return this.split(a).join(b)},
+      ok&&u;
+    })();`,
+    expectedTargets: [
+      "Array.prototype.toReversed",
+      "Array.prototype.toSorted",
+      "Object.hasOwn",
+      "String.prototype.replaceAll",
+    ],
+    expectedKinds: ["ternary"],
+  },
+  {
+    name: "early-return-and-guarded-iifes",
+    source: `!(function(){
+      var u="https://cloudflareinsights.com/cdn-cgi/rum";
+      (function(){if("function"==typeof Array.prototype.at)return;Object.defineProperty(Array.prototype,"at",{value:function(n){return this[n<0?this.length+n:n]}})})(),
+      (()=>{if(Array.prototype.toSorted)return;Array.prototype.toSorted=function(c){return this.slice().sort(c)}})(),
+      !function(){if("replaceAll"in String.prototype)return;Object.defineProperty(String.prototype,"replaceAll",{value:function(a,b){return this.split(a).join(b)}})}(),
+      void 0===Object.hasOwn&&(()=>{Object.defineProperty(Object,"hasOwn",{value:(o,k)=>Object.prototype.hasOwnProperty.call(o,k)})})(),
+      "toReversed"in Array.prototype||Object.defineProperty(Array.prototype,"toReversed",{value:function(){return this.slice().reverse()}}),
+      Array.prototype.findLastIndex||(Array.prototype.findLastIndex=function(fn){for(var i=this.length-1;i>=0;i--)if(fn(this[i]))return i;return -1});
+      return u;
+    })();`,
+    expectedTargets: [
+      "Array.prototype.at",
+      "Array.prototype.toSorted",
+      "String.prototype.replaceAll",
+      "Object.hasOwn",
+      "Array.prototype.toReversed",
+      "Array.prototype.findLastIndex",
+    ],
+    expectedKinds: ["guardedIife", "defineProperty", "guardedAssign"],
+  },
+  {
+    name: "braceless-if-else-and-bound-direct-assign",
+    source: `!(function(){
+      var u="https://cloudflareinsights.com/cdn-cgi/rum";
+      if(!Array.prototype.toSorted)Object.defineProperty(Array.prototype,"toSorted",{value:function(c){return this.slice().sort(c)}});
+      if("function"!=typeof String.prototype.replaceAll)String.prototype.replaceAll=function(a,b){return this.split(a).join(b)};
+      if(u.length>0){u=u}else if(!Array.prototype.flat){Array.prototype.flat=function(){return this}}
+      Array.prototype.toSpliced=function(){return this.slice()}.bind(null);
+      return u;
+    })();`,
+    expectedTargets: [
+      "Array.prototype.toSorted",
+      "String.prototype.replaceAll",
+      "Array.prototype.flat",
+      "Array.prototype.toSpliced",
+    ],
+    expectedKinds: ["ifBlock", "directAssign"],
+  },
+];
+
 async function loadBeaconSource() {
   try {
     const res = await fetch(DEFAULT_BEACON_URL, {
       signal: AbortSignal.timeout(15_000),
-      headers: { "User-Agent": "faro-test/1.0.0" },
+      headers: { "User-Agent": "faro-test/1.2.0" },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
@@ -78,7 +219,7 @@ describe("Faro core engine (live Cloudflare beacon.min.js)", () => {
     for (const match of stripped.matches) {
       assert.equal(typeof match.target, "string");
       assert.ok(match.bytes > 0, `Expected positive byte length for ${match.target}`);
-      assert.ok(["defineProperty", "ifBlock", "directAssign"].includes(match.kind));
+      assert.ok(ALLOWED_PATTERN_KINDS.has(match.kind));
     }
 
     const afterAudit = auditBeacon(stripped.code);
@@ -86,15 +227,7 @@ describe("Faro core engine (live Cloudflare beacon.min.js)", () => {
     assert.equal(afterAudit.hasEndpoint, true);
     assert.equal(afterAudit.savedBytes, 0);
 
-    // Verify valid JS syntax with `node --check`
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "faro-test-"));
-    const outFile = path.join(tmpDir, "metrics.js");
-    try {
-      await fs.writeFile(outFile, stripped.code, "utf8");
-      execFileSync(process.execPath, ["--check", outFile], { stdio: "pipe" });
-    } finally {
-      await fs.rm(tmpDir, { recursive: true, force: true });
-    }
+    await assertValidJsSyntax(stripped.code, "live-metrics");
 
     console.log(
       `[faro test] verified ${isLive ? "LIVE" : "FIXTURE"} beacon: ` +
@@ -112,6 +245,99 @@ describe("Faro core engine (live Cloudflare beacon.min.js)", () => {
     assert.ok(result.code.includes("/analytics/rum"));
     assert.ok(result.strippedCount >= 6);
     new Function(result.code);
+  });
+});
+
+describe("Faro expanded polyfill coverage & snapshot regression fixtures", () => {
+  it("exports expanded ES2022-ES2024 targets in LEGACY_TARGETS", () => {
+    for (const target of [
+      "Array.prototype.at",
+      "Array.prototype.findLast",
+      "Array.prototype.findLastIndex",
+      "Array.prototype.includes",
+      "Array.prototype.toReversed",
+      "Array.prototype.toSorted",
+      "Array.prototype.toSpliced",
+      "Object.hasOwn",
+      "Object.fromEntries",
+      "String.prototype.replaceAll",
+    ]) {
+      assert.ok(
+        LEGACY_TARGETS.includes(target),
+        `Expected LEGACY_TARGETS to include ${target}`,
+      );
+    }
+  });
+
+  for (const fixture of REGRESSION_FIXTURES) {
+    it(`strips fixture "${fixture.name}" cleanly and passes node --check`, async () => {
+      const before = auditBeacon(fixture.source);
+      assert.ok(
+        before.remainingPolyfills.length > 0,
+        `Fixture "${fixture.name}" should have polyfills before stripping`,
+      );
+
+      const stripped = stripCloudflareBeacon(fixture.source, {
+        endpoint: fixture.endpoint,
+      });
+
+      assert.deepEqual(
+        stripped.remainingPolyfills,
+        [],
+        `Remaining polyfills in "${fixture.name}": ${stripped.remainingPolyfills.join(", ")}`,
+      );
+      assert.equal(stripped.hasEndpoint, true);
+      assert.ok(stripped.savedBytes > 0);
+      assert.equal(stripped.matches.length, stripped.strippedCount);
+
+      for (const expectedTarget of fixture.expectedTargets) {
+        assert.ok(
+          stripped.strippedPolyfills.includes(expectedTarget),
+          `Fixture "${fixture.name}" expected stripped target "${expectedTarget}", got [${stripped.strippedPolyfills.join(", ")}]`,
+        );
+      }
+
+      const observedKinds = new Set(stripped.matches.map((m) => m.kind));
+      for (const expectedKind of fixture.expectedKinds) {
+        assert.ok(
+          observedKinds.has(expectedKind),
+          `Fixture "${fixture.name}" expected pattern kind "${expectedKind}", got [${Array.from(observedKinds).join(", ")}]`,
+        );
+      }
+
+      // Verify both static JS parsing via `node --check` and runtime execution
+      await assertValidJsSyntax(stripped.code, fixture.name);
+      new Function(stripped.code)();
+
+      // Verify idempotency on second pass
+      const secondPass = stripCloudflareBeacon(stripped.code);
+      assert.equal(secondPass.strippedCount, 0);
+      assert.equal(secondPass.savedBytes, 0);
+      assert.deepEqual(secondPass.remainingPolyfills, []);
+    });
+  }
+
+  it("never false-positives on legitimate modern ES call sites", async () => {
+    const cleanModernBeacon = `!(function(){
+      var endpoint="/cdn-cgi/rum";
+      var obj={a:1},arr=[3,1,2],text="a-b-c";
+      if(!Object.hasOwn(obj,"b")){obj.b=2}
+      var hasA=Object.hasOwn?Object.hasOwn(obj,"a"):false;
+      var last=arr.at(-1);
+      var sorted=arr.toSorted();
+      var reversed=arr.toReversed();
+      var replaced=text.replaceAll("-","_");
+      return [endpoint,hasA,last,sorted,reversed,replaced];
+    })();`;
+
+    assert.deepEqual(findRemainingPolyfills(cleanModernBeacon), []);
+    const stripped = stripCloudflareBeacon(cleanModernBeacon);
+    assert.equal(stripped.strippedCount, 0);
+    assert.equal(stripped.savedBytes, 0);
+    assert.deepEqual(stripped.remainingPolyfills, []);
+    assert.equal(stripped.code, cleanModernBeacon);
+    await assertValidJsSyntax(stripped.code, "clean-modern");
+    new Function(stripped.code)();
   });
 });
 
@@ -191,6 +417,85 @@ describe("Faro CLI (bin/faro.mjs)", () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Faro GitHub Action (action.yml) & CI workflow", () => {
+  it("defines valid composite action.yml inputs, outputs, and CLI --json contract", async () => {
+    const actionYml = await fs.readFile(path.join(rootDir, "action.yml"), "utf8");
+
+    assert.match(actionYml, /using:\s*["']?composite["']?/);
+
+    for (const inputName of [
+      "out",
+      "endpoint",
+      "source",
+      "verify-url",
+      "verify-rum",
+      "node-version",
+    ]) {
+      assert.match(
+        actionYml,
+        new RegExp(`^  ${inputName}:$`, "m"),
+        `action.yml missing input "${inputName}"`,
+      );
+    }
+
+    for (const outputName of [
+      "saved-bytes",
+      "stripped-count",
+      "out-path",
+      "remaining-polyfills",
+    ]) {
+      assert.match(
+        actionYml,
+        new RegExp(`^  ${outputName}:$`, "m"),
+        `action.yml missing output "${outputName}"`,
+      );
+      assert.ok(
+        actionYml.includes(`steps.faro-build.outputs.${outputName}`),
+        `action.yml output "${outputName}" must wire to steps.faro-build.outputs.${outputName}`,
+      );
+    }
+
+    // Verify CLI --json emits every field consumed by action.yml
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "faro-action-"));
+    const inFile = path.join(tmpDir, "beacon.js");
+    const outFile = path.join(tmpDir, "dist/metrics.js");
+    try {
+      await fs.writeFile(inFile, FALLBACK_FIXTURE, "utf8");
+      const rawJson = execFileSync(
+        process.execPath,
+        [binPath, "--input", inFile, "--out", outFile, "--json"],
+        { encoding: "utf8" },
+      );
+      const summary = JSON.parse(rawJson);
+      assert.equal(typeof summary.savedBytes, "number");
+      assert.ok(summary.savedBytes > 0);
+      assert.equal(typeof summary.strippedCount, "number");
+      assert.ok(summary.strippedCount >= 6);
+      assert.equal(summary.out, outFile);
+      assert.ok(Array.isArray(summary.remainingPolyfills));
+      assert.equal(summary.remainingPolyfills.length, 0);
+      assert.equal(typeof summary.strippedBytes, "number");
+      assert.equal(summary.hasEndpoint, true);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("includes CI workflow with Node 20/22 matrix and daily upstream drift check", async () => {
+    const ciYml = await fs.readFile(
+      path.join(rootDir, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    assert.ok(ciYml.includes("node-version: [20, 22]"));
+    assert.ok(ciYml.includes("0 14 * * *"));
+    assert.ok(ciYml.includes("workflow_dispatch"));
+    assert.ok(ciYml.includes("npm run typecheck && npm run build && npm test"));
+    assert.ok(ciYml.includes("node bin/faro.mjs --out /tmp/metrics.js --json"));
+    assert.ok(ciYml.includes("node --check /tmp/metrics.js"));
+    assert.ok(ciYml.includes("remainingPolyfills"));
   });
 });
 

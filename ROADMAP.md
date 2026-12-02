@@ -12,17 +12,17 @@ Planned milestones and incremental improvements for **[@roier/faro](https://gith
 - [x] **End-to-end RUM collector & header verifier (`--verify-rum`)** — Extended `bin/faro.mjs` and `src/verify.ts` to test `POST /cdn-cgi/rum?` (`HTTP 204`), verify `Cache-Control` / `Content-Type` headers on `/metrics.js`, and check `Content-Security-Policy` compatibility.
 - [x] **`CHANGELOG.md` & `v1.1.0` release** — Documented all changes in Keep a Changelog format, verified TypeScript build + CLI + Worker exports, and tagged `v1.1.0`.
 
-## CI & Upstream Drift Protection (Next Priority)
+## CI & Upstream Drift Protection
 
-- [ ] **GitHub Actions CI & live upstream `beacon.min.js` drift check** — Add `.github/workflows/ci.yml` running `npm run typecheck && npm run build && npm test` on PRs plus a scheduled daily job that fetches live `https://static.cloudflareinsights.com/beacon.min.js`, strips it, validates syntax via `node --check`, and fails loudly if new legacy polyfill patterns appear.
-- [ ] **Reusable GitHub Action (`action.yml` for `uses: roier/faro@v1`)** — Package a reusable GitHub Action that builds a stripped `/metrics.js` file during CI and optionally runs `--verify` / `--verify-rum` against a live or preview URL post-deploy.
-- [ ] **Expanded polyfill pattern coverage & snapshot fixtures** — Add strictly typed regression fixtures in `test/faro.test.mjs` covering historical Cloudflare beacon versions, ES2022–ES2024 guarded helpers, and tricky minified ternary/IIFE shapes.
+- [x] **GitHub Actions CI & live upstream `beacon.min.js` drift check** — Added `.github/workflows/ci.yml` running `npm run typecheck && npm run build && npm test` across Node 20 & 22 on PRs/pushes plus a daily scheduled (`0 14 * * *`) + `workflow_dispatch` job that fetches live `https://static.cloudflareinsights.com/beacon.min.js`, strips it, validates syntax via `node --check`, and fails loudly if new legacy polyfill patterns appear.
+- [x] **Reusable GitHub Action (`action.yml` for `uses: roier/faro@v1`)** — Packaged a zero-install composite GitHub Action at repo root with inputs (`out`, `endpoint`, `source`, `verify-url`, `verify-rum`, `node-version`) and outputs (`saved-bytes`, `stripped-count`, `out-path`, `remaining-polyfills`) that builds `/metrics.js` in CI and optionally runs `--verify` / `--verify-rum` post-deploy.
+- [x] **Expanded polyfill pattern coverage & snapshot fixtures** — Expanded `src/strip.ts` (`Array.prototype.toReversed`, `toSorted`, `toSpliced`, `String.prototype.replaceAll`, `Object.fromEntries`, regex/comment-safe delimiter scanning, guarded ternaries, early-return IIFEs, `in`/`void 0 ===` guards, braceless `if`) and added regression snapshot fixtures in `test/faro.test.mjs` verified with `node --check`.
 
 ## Edge & Deployment Templates
 
-- [ ] **Cloudflare Pages Functions template (`examples/cloudflare-pages.md`)** — Add a ready-to-drop strict TypeScript `functions/metrics.ts` handler with edge caching (`cf.cacheTtl`) and `X-Faro-Saved-Bytes` diagnostics.
-- [ ] **Netlify Edge Functions & Vercel Edge Middleware templates (`examples/netlify-edge.md`, `examples/vercel-edge.md`)** — Provide zero-build strict TypeScript edge proxy examples for serving stripped first-party `/metrics.js` on Netlify and Vercel.
-- [ ] **Cloudflare API auto-injection toggle helper (`examples/disable-auto-inject.md`)** — Add a safe, idempotent script and guide for setting `enabled: false` and `inclusive: false` on a zone's RUM ruleset via the Cloudflare API while keeping `/cdn-cgi/rum` active.
+- [x] **Cloudflare Pages Functions template (`examples/cloudflare-pages.md`)** — Added copy-paste strict TypeScript (`functions/metrics.ts`) and plain JavaScript (`functions/metrics.js`) handlers with edge caching (`cf.cacheTtl`) and `X-Faro-Saved-Bytes` diagnostics.
+- [x] **Netlify Edge Functions & Vercel Edge Middleware templates (`examples/netlify-edge.md`, `examples/vercel-edge.md`)** — Added zero-build strict TypeScript edge proxy templates for serving stripped first-party `/metrics.js` on Netlify and Vercel.
+- [x] **Cloudflare API auto-injection toggle helper (`examples/disable-auto-inject.md`)** — Added a safe, dry-run-by-default idempotent Node.js script and `curl` guide for setting `enabled: false` and `inclusive: false` on a zone's RUM ruleset via the Cloudflare API while keeping `/cdn-cgi/rum` active.
 
 ## Framework Integration Guides
 

@@ -1,0 +1,136 @@
+name: "Faro — Cloudflare Web Analytics Polyfill Stripper"
+description: "Strip legacy JavaScript polyfills from Cloudflare Web Analytics beacon.min.js and optionally verify live /metrics.js & /cdn-cgi/rum."
+author: "Roier"
+
+branding:
+  icon: "zap"
+  color: "orange"
+
+inputs:
+  out:
+    description: "Output path for the stripped first-party metrics.js file (set to empty string to skip generation and run verification only)."
+    required: false
+    default: "public/metrics.js"
+  endpoint:
+    description: "Same-origin RUM ingest endpoint path."
+    required: false
+    default: "/cdn-cgi/rum"
+  source:
+    description: "Upstream Cloudflare beacon.min.js URL."
+    required: false
+    default: "https://static.cloudflareinsights.com/beacon.min.js"
+  verify-url:
+    description: "Optional live URL (HTML page or /metrics.js) to verify with `faro --verify`."
+    required: false
+    default: ""
+  verify-rum:
+    description: "Optional live site URL to run full end-to-end verification (HTML + CSP + /metrics.js headers + POST /cdn-cgi/rum? 204) with `faro --verify-rum`."
+    required: false
+    default: ""
+  node-version:
+    description: "Node.js version to run Faro with (Node >= 18)."
+    required: false
+    default: "22"
+
+outputs:
+  saved-bytes:
+    description: "UTF-8 bytes removed from the upstream Cloudflare beacon."
+    value: ${{ steps.faro-build.outputs.saved-bytes }}
+  stripped-count:
+    description: "Number of legacy JavaScript polyfills stripped."
+    value: ${{ steps.faro-build.outputs.stripped-count }}
+  out-path:
+    description: "Resolved path of the generated stripped metrics.js file."
+    value: ${{ steps.faro-build.outputs.out-path }}
+  remaining-polyfills:
+    description: "JSON array of any remaining legacy polyfills detected after stripping."
+    value: ${{ steps.faro-build.outputs.remaining-polyfills }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Build stripped first-party /metrics.js
+      id: faro-build
+      shell: bash
+      env:
+        FARO_OUT: ${{ inputs.out }}
+        FARO_ENDPOINT: ${{ inputs.endpoint }}
+        FARO_SOURCE: ${{ inputs.source }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${FARO_OUT}" ]; then
+          {
+            echo "saved-bytes=0"
+            echo "stripped-count=0"
+            echo "out-path="
+            echo "remaining-polyfills=[]"
+          } >> "$GITHUB_OUTPUT"
+          echo "[faro] Skipped generation because 'out' input is empty."
+          exit 0
+        fi
+
+        SUMMARY_JSON="$(node "${ACTION_PATH}/bin/faro.mjs" \
+          --out "${FARO_OUT}" \
+          --endpoint "${FARO_ENDPOINT}" \
+          --source "${FARO_SOURCE}" \
+          --json)"
+
+        node --check "${FARO_OUT}"
+
+        SUMMARY_JSON="${SUMMARY_JSON}" node -e '
+          const fs = require("node:fs");
+          const data = JSON.parse(process.env.SUMMARY_JSON);
+          const remaining = Array.isArray(data.remainingPolyfills) ? data.remainingPolyfills : [];
+
+          const lines = [
+            `saved-bytes=${data.savedBytes}`,
+            `stripped-count=${data.strippedCount}`,
+            `out-path=${data.out}`,
+            `remaining-polyfills=${JSON.stringify(remaining)}`,
+          ];
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
+
+          console.log(
+            `[faro] Generated ${data.out} (${data.strippedBytes} B, stripped ${data.strippedCount} polyfills, saved ${data.savedBytes} B)`
+          );
+
+          if (remaining.length > 0) {
+            console.error(`::error::Faro detected unstripped legacy polyfills: ${remaining.join(", ")}`);
+            process.exit(1);
+          }
+        '
+
+    - name: Verify live URL (--verify)
+      id: faro-verify
+      if: ${{ inputs.verify-url != '' }}
+      shell: bash
+      env:
+        FARO_VERIFY_URL: ${{ inputs.verify-url }}
+        FARO_ENDPOINT: ${{ inputs.endpoint }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        node "${ACTION_PATH}/bin/faro.mjs" \
+          --verify "${FARO_VERIFY_URL}" \
+          --endpoint "${FARO_ENDPOINT}"
+
+    - name: Verify live RUM end-to-end (--verify-rum)
+      id: faro-verify-rum
+      if: ${{ inputs.verify-rum != '' }}
+      shell: bash
+      env:
+        FARO_VERIFY_RUM: ${{ inputs.verify-rum }}
+        FARO_ENDPOINT: ${{ inputs.endpoint }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        node "${ACTION_PATH}/bin/faro.mjs" \
+          --verify-rum "${FARO_VERIFY_RUM}" \
+          --endpoint "${FARO_ENDPOINT}"

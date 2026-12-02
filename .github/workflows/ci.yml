@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Daily upstream Cloudflare beacon.min.js drift check at 14:00 UTC
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dev dependencies
+        run: npm ci
+
+      - name: Typecheck, build, and test
+        run: npm run typecheck && npm run build && npm test
+
+  upstream-drift:
+    name: Live Upstream beacon.min.js Drift Check
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dev dependencies
+        run: npm ci
+
+      - name: Build Faro
+        run: npm run typecheck && npm run build
+
+      - name: Fetch live beacon.min.js, strip, and validate syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Fetching and stripping live https://static.cloudflareinsights.com/beacon.min.js..."
+          SUMMARY_JSON="$(node bin/faro.mjs --out /tmp/metrics.js --json)"
+          echo "$SUMMARY_JSON"
+
+          echo "Validating generated JavaScript syntax via node --check..."
+          node --check /tmp/metrics.js
+
+          echo "Auditing stripped output via faro --verify..."
+          node bin/faro.mjs --verify /tmp/metrics.js --json
+
+          SUMMARY_JSON="$SUMMARY_JSON" node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(process.env.SUMMARY_JSON);
+            const remaining = Array.isArray(data.remainingPolyfills) ? data.remainingPolyfills : [];
+            const stripped = Array.isArray(data.strippedPolyfills) ? data.strippedPolyfills : [];
+
+            const md = [
+              "### Faro Upstream Drift Check",
+              "",
+              "| Metric | Value |",
+              "| :--- | :--- |",
+              `| Original size | ${data.originalBytes} B |`,
+              `| Stripped size | ${data.strippedBytes} B |`,
+              `| Saved bytes | ${data.savedBytes} B |`,
+              `| Stripped polyfills (${data.strippedCount}) | ${stripped.length ? stripped.join(", ") : "none"} |`,
+              `| Remaining polyfills | ${remaining.length ? remaining.join(", ") : "0 (clean)"} |`,
+              `| Same-origin RUM endpoint | ${data.hasEndpoint ? data.endpoint : "MISSING"} |`,
+            ].join("\n");
+
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+            }
+
+            if (remaining.length > 0) {
+              console.error(`::error::Upstream Cloudflare beacon.min.js drift detected! Remaining polyfills: ${remaining.join(", ")}`);
+              process.exit(1);
+            }
+
+            if (!data.hasEndpoint) {
+              console.error("::error::Same-origin RUM endpoint rewrite failed on live beacon.min.js");
+              process.exit(1);
+            }
+          '

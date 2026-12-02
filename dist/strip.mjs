@@ -8,35 +8,140 @@ const LEGACY_TARGETS = [
   "Array.prototype.flat",
   "Array.prototype.flatMap",
   "Array.prototype.includes",
+  "Array.prototype.toReversed",
+  "Array.prototype.toSorted",
+  "Array.prototype.toSpliced",
   "String.prototype.at",
   "String.prototype.startsWith",
   "String.prototype.endsWith",
   "String.prototype.includes",
-  "Object.hasOwn"
+  "String.prototype.replaceAll",
+  "Object.hasOwn",
+  "Object.fromEntries"
 ];
 const TARGET_ALTERNATION = LEGACY_TARGETS.map(
   (t) => t.replace(/\./g, "\\.")
 ).join("|");
+function buildOwnerMethodClauses() {
+  const byOwner = /* @__PURE__ */ new Map();
+  for (const target of LEGACY_TARGETS) {
+    const dot = target.lastIndexOf(".");
+    const owner = target.slice(0, dot);
+    const method = target.slice(dot + 1);
+    const list = byOwner.get(owner) ?? [];
+    list.push(method);
+    byOwner.set(owner, list);
+  }
+  const defineParts = [];
+  const inParts = [];
+  for (const [owner, methods] of byOwner.entries()) {
+    const escOwner = owner.replace(/\./g, "\\.");
+    const methodAlt = methods.join("|");
+    defineParts.push(
+      `Object\\.defineProperty\\s*\\(\\s*${escOwner}\\s*,\\s*["'](?:${methodAlt})["']`
+    );
+    inParts.push(`["'](${methodAlt})["']\\s*in\\s+(${escOwner})(?![.\\w$])`);
+  }
+  return {
+    definePropertyClause: defineParts.join("|"),
+    inGuardClause: inParts.join("|")
+  };
+}
+const { definePropertyClause, inGuardClause } = buildOwnerMethodClauses();
+const NEGATED_GUARD_SRC = `(?:["']function["']\\s*!==?\\s*typeof\\s+(${TARGET_ALTERNATION})(?![.(\\w$])|typeof\\s+(${TARGET_ALTERNATION})(?![.(\\w$])\\s*!==?\\s*["']function["']|(?:void\\s+0|undefined|null)\\s*===?\\s*(${TARGET_ALTERNATION})(?![.(\\w$])|(${TARGET_ALTERNATION})(?![.(\\w$])\\s*===?\\s*(?:void\\s+0|undefined|null)|!(${TARGET_ALTERNATION})(?![.(\\w$])|!\\(\\s*(?:${inGuardClause})\\s*\\))`;
+const POSITIVE_GUARD_SRC = `(?:["']function["']\\s*===?\\s*typeof\\s+(${TARGET_ALTERNATION})(?![.(\\w$])|typeof\\s+(${TARGET_ALTERNATION})(?![.(\\w$])\\s*===?\\s*["']function["']|(?:${inGuardClause})|(${TARGET_ALTERNATION})(?![.(\\w$]))`;
+const NOOP_EXPR_SRC = `(?:void\\s+0|undefined|null|0|!1|false|""|'')`;
+const EARLY_RETURN_IIFE_RE = new RegExp(
+  `(?:!\\s*)?(?:\\(\\s*(?:function\\s*\\([^)]*\\)|\\([^)]*\\)\\s*=>)\\s*\\{|function\\s*\\([^)]*\\)\\s*\\{)\\s*if\\s*\\(\\s*${POSITIVE_GUARD_SRC}\\s*\\)\\s*(?:\\{\\s*return(?:\\s+void\\s+0)?\\s*;?\\s*\\}|return(?:\\s+void\\s+0)?\\s*;)`,
+  "g"
+);
+const NEGATED_TERNARY_HEAD_RE = new RegExp(
+  `${NEGATED_GUARD_SRC}\\s*\\?\\s*`,
+  "g"
+);
+const POSITIVE_TERNARY_HEAD_RE = new RegExp(
+  `${POSITIVE_GUARD_SRC}\\s*\\?\\s*${NOOP_EXPR_SRC}\\s*:\\s*`,
+  "g"
+);
+const TERNARY_NOOP_TAIL_RE = new RegExp(
+  `^\\s*:\\s*${NOOP_EXPR_SRC}(?![.\\w$([])`
+);
 const GUARDED_DEFINE_PROPERTY_RE = new RegExp(
-  `(?:["']function["']\\s*!==?\\s*typeof\\s+(${TARGET_ALTERNATION})|typeof\\s+(${TARGET_ALTERNATION})\\s*!==?\\s*["']function["']|!(${TARGET_ALTERNATION}))\\s*&&\\s*Object\\.defineProperty\\s*\\(`,
+  `(?:${NEGATED_GUARD_SRC}\\s*&&|${POSITIVE_GUARD_SRC}\\s*\\|\\|)\\s*Object\\.defineProperty\\s*\\(`,
+  "g"
+);
+const GUARDED_EXPR_HEAD_RE = new RegExp(
+  `(?:${NEGATED_GUARD_SRC}\\s*&&|${POSITIVE_GUARD_SRC}\\s*\\|\\|)\\s*`,
   "g"
 );
 const GUARDED_IF_BLOCK_RE = new RegExp(
-  `if\\s*\\(\\s*(?:["']function["']\\s*!==?\\s*typeof\\s+(${TARGET_ALTERNATION})|typeof\\s+(${TARGET_ALTERNATION})\\s*!==?\\s*["']function["']|!(${TARGET_ALTERNATION}))\\s*\\)\\s*\\{`,
+  `if\\s*\\(\\s*${NEGATED_GUARD_SRC}\\s*\\)\\s*\\{`,
+  "g"
+);
+const GUARDED_IF_SINGLE_RE = new RegExp(
+  `if\\s*\\(\\s*${NEGATED_GUARD_SRC}\\s*\\)\\s*`,
   "g"
 );
 const DIRECT_ASSIGN_RE = new RegExp(
   `(${TARGET_ALTERNATION})\\s*=(?!=)`,
   "g"
 );
+const TARGET_ASSIGN_START_RE = new RegExp(
+  `^(${TARGET_ALTERNATION})\\s*=(?!=)\\s*`
+);
 const DETECT_POLYFILL_RE = new RegExp(
-  `(?:Object\\.defineProperty\\s*\\(\\s*(?:Array\\.prototype|String\\.prototype|Object)\\s*,\\s*["'](?:at|findLast|findLastIndex|flat|flatMap|includes|startsWith|endsWith|hasOwn)["']|(?:typeof\\s+|!)(${TARGET_ALTERNATION})|(${TARGET_ALTERNATION})\\s*=(?!=))`,
+  `(?:${definePropertyClause}|(?:typeof\\s+|!)(${TARGET_ALTERNATION})(?![.(\\w$])|(${TARGET_ALTERNATION})\\s*=(?!=))`,
   "g"
 );
 const UPSTREAM_RUM_RE = /https:\\?\/\\?\/cloudflareinsights\.com\\?\/cdn-cgi\\?\/rum/g;
+const REGEX_PRECEDING_KEYWORDS = /* @__PURE__ */ new Set([
+  "return",
+  "typeof",
+  "void",
+  "case",
+  "in",
+  "instanceof",
+  "new",
+  "throw",
+  "else",
+  "do",
+  "delete",
+  "of",
+  "yield",
+  "await"
+]);
 const encoder = new TextEncoder();
 function byteLength(str) {
   return encoder.encode(str).byteLength;
+}
+function extractTargetFromMatch(match) {
+  for (let i = 1; i < match.length; i++) {
+    const group = match[i];
+    if (!group) continue;
+    if (group.includes(".")) return group;
+    const next = match[i + 1];
+    if (next && (next === "Object" || next.endsWith(".prototype"))) {
+      return `${next}.${group}`;
+    }
+  }
+  return "unknown";
+}
+function isIdentChar(ch) {
+  return ch !== void 0 && /[\w$]/.test(ch);
+}
+function isRegexStart(source, slashIdx) {
+  let j = slashIdx - 1;
+  while (j >= 0 && /\s/.test(source[j] ?? "")) j -= 1;
+  if (j < 0) return true;
+  const prev = source[j] ?? "";
+  if ("(,=:[!&|?{};~^+-*%<>".includes(prev)) return true;
+  if (isIdentChar(prev)) {
+    let start = j;
+    while (start > 0 && isIdentChar(source[start - 1])) start -= 1;
+    const word = source.slice(start, j + 1);
+    return REGEX_PRECEDING_KEYWORDS.has(word);
+  }
+  return false;
 }
 function findMatchingDelimiter(source, openIdx, openChar, closeChar) {
   let depth = 0;
@@ -56,6 +161,43 @@ function findMatchingDelimiter(source, openIdx, openChar, closeChar) {
       quote = ch;
       continue;
     }
+    if (ch === "/") {
+      const next = source[i + 1];
+      if (next === "/") {
+        const nl = source.indexOf("\n", i + 2);
+        if (nl === -1) return -1;
+        i = nl;
+        continue;
+      }
+      if (next === "*") {
+        const endComment = source.indexOf("*/", i + 2);
+        if (endComment === -1) return -1;
+        i = endComment + 1;
+        continue;
+      }
+      if (isRegexStart(source, i)) {
+        let inClass = false;
+        let k = i + 1;
+        for (; k < source.length; k++) {
+          const rc = source[k];
+          if (rc === "\\") {
+            k += 1;
+            continue;
+          }
+          if (rc === "[") {
+            inClass = true;
+          } else if (rc === "]") {
+            inClass = false;
+          } else if (rc === "/" && !inClass) {
+            break;
+          } else if (rc === "\n") {
+            break;
+          }
+        }
+        i = k;
+        continue;
+      }
+    }
     if (ch === openChar) {
       depth += 1;
     } else if (ch === closeChar) {
@@ -64,6 +206,219 @@ function findMatchingDelimiter(source, openIdx, openChar, closeChar) {
     }
   }
   return -1;
+}
+function skipWhitespace(source, idx) {
+  let i = idx;
+  while (i < source.length && /\s/.test(source[i] ?? "")) i += 1;
+  return i;
+}
+function matchFunctionLiteralEnd(source, startIdx) {
+  const idx = skipWhitespace(source, startIdx);
+  const rest = source.slice(idx);
+  const fnMatch = rest.match(/^function(?:\s+[\w$]+)?\s*\(/);
+  if (fnMatch) {
+    const openParen = idx + fnMatch[0].length - 1;
+    const closeParen = findMatchingDelimiter(source, openParen, "(", ")");
+    if (closeParen === -1) return -1;
+    const openBrace = skipWhitespace(source, closeParen + 1);
+    if (source[openBrace] !== "{") return -1;
+    return findMatchingDelimiter(source, openBrace, "{", "}");
+  }
+  if (source[idx] === "(") {
+    const closeParen = findMatchingDelimiter(source, idx, "(", ")");
+    if (closeParen === -1) return -1;
+    const arrowIdx = skipWhitespace(source, closeParen + 1);
+    if (source.slice(arrowIdx, arrowIdx + 2) !== "=>") return -1;
+    const openBrace = skipWhitespace(source, arrowIdx + 2);
+    if (source[openBrace] !== "{") return -1;
+    return findMatchingDelimiter(source, openBrace, "{", "}");
+  }
+  const singleArgArrow = rest.match(/^[\w$]+\s*=>\s*\{/);
+  if (singleArgArrow) {
+    const openBrace = idx + singleArgArrow[0].length - 1;
+    return findMatchingDelimiter(source, openBrace, "{", "}");
+  }
+  return -1;
+}
+function matchPolyfillExprEnd(source, startIdx, allowUnparenthesizedAssign) {
+  const idx = skipWhitespace(source, startIdx);
+  const rest = source.slice(idx);
+  const defProp = rest.match(/^Object\.defineProperty\s*\(/);
+  if (defProp) {
+    const openParen = idx + defProp[0].length - 1;
+    const closeParen = findMatchingDelimiter(source, openParen, "(", ")");
+    if (closeParen === -1) return null;
+    return { endIdx: closeParen, isIife: false };
+  }
+  const unaryIife = rest.match(/^(?:!|void\s+)function(?:\s+[\w$]+)?\s*\(/);
+  if (unaryIife) {
+    const openParen = idx + unaryIife[0].length - 1;
+    const closeParen = findMatchingDelimiter(source, openParen, "(", ")");
+    if (closeParen === -1) return null;
+    const openBrace = skipWhitespace(source, closeParen + 1);
+    if (source[openBrace] !== "{") return null;
+    const closeBrace = findMatchingDelimiter(source, openBrace, "{", "}");
+    if (closeBrace === -1) return null;
+    const callOpen = skipWhitespace(source, closeBrace + 1);
+    if (source[callOpen] !== "(") return null;
+    const callClose = findMatchingDelimiter(source, callOpen, "(", ")");
+    if (callClose === -1) return null;
+    return { endIdx: callClose, isIife: true };
+  }
+  if (source[idx] === "(") {
+    const closeParen = findMatchingDelimiter(source, idx, "(", ")");
+    if (closeParen === -1) return null;
+    const inner = source.slice(idx + 1, closeParen);
+    const afterParen = skipWhitespace(source, closeParen + 1);
+    if (source[afterParen] === "(") {
+      const callClose = findMatchingDelimiter(source, afterParen, "(", ")");
+      if (callClose !== -1 && isPolyfillBody(inner)) {
+        return { endIdx: callClose, isIife: true };
+      }
+    }
+    if (isPolyfillBody(inner)) {
+      const looksLikeIife = /^\s*(?:!|void\s+)?(?:\(\s*)?(?:function\b|\([^)]*\)\s*=>)/.test(inner);
+      return { endIdx: closeParen, isIife: looksLikeIife };
+    }
+    return null;
+  }
+  if (allowUnparenthesizedAssign) {
+    const assignMatch = rest.match(TARGET_ASSIGN_START_RE);
+    if (assignMatch) {
+      const rhsStart = idx + assignMatch[0].length;
+      const fnEnd = matchFunctionLiteralEnd(source, rhsStart);
+      if (fnEnd !== -1 && isSafeExpressionBoundary(source, fnEnd + 1)) {
+        return { endIdx: fnEnd, isIife: false };
+      }
+    }
+  }
+  return null;
+}
+function isPolyfillBody(inner) {
+  DETECT_POLYFILL_RE.lastIndex = 0;
+  const detected = DETECT_POLYFILL_RE.test(inner);
+  DETECT_POLYFILL_RE.lastIndex = 0;
+  return detected;
+}
+function isSafeExpressionBoundary(source, nextIdx) {
+  const idx = skipWhitespace(source, nextIdx);
+  const ch = source[idx];
+  return ch === void 0 || ch === ";" || ch === "," || ch === ")" || ch === "}" || ch === ":";
+}
+function needsEmptyBlockForIfRemoval(source, ifStartIdx) {
+  let j = ifStartIdx - 1;
+  while (j >= 0 && /\s/.test(source[j] ?? "")) j -= 1;
+  if (j < 0) return false;
+  if (source[j] === ")") return true;
+  if (isIdentChar(source[j])) {
+    let start = j;
+    while (start > 0 && isIdentChar(source[start - 1])) start -= 1;
+    return source.slice(start, j + 1) === "else";
+  }
+  return false;
+}
+function stripEarlyReturnIifes(source) {
+  let result = "";
+  let lastIdx = 0;
+  const matches = [];
+  for (const match of source.matchAll(EARLY_RETURN_IIFE_RE)) {
+    const startIdx = match.index;
+    if (startIdx === void 0 || startIdx < lastIdx) continue;
+    const head = match[0];
+    const braceOffset = head.indexOf("{");
+    if (braceOffset === -1) continue;
+    const openBrace = startIdx + braceOffset;
+    const closeBrace = findMatchingDelimiter(source, openBrace, "{", "}");
+    if (closeBrace === -1) continue;
+    const startsWithParen = /^(?:!\s*)?\(/.test(head);
+    let endIdx = closeBrace;
+    if (startsWithParen) {
+      const afterBrace = skipWhitespace(source, closeBrace + 1);
+      if (source[afterBrace] === ")") {
+        const callOpen = skipWhitespace(source, afterBrace + 1);
+        if (source[callOpen] !== "(") continue;
+        const callClose = findMatchingDelimiter(source, callOpen, "(", ")");
+        if (callClose === -1) continue;
+        endIdx = callClose;
+      } else if (source[afterBrace] === "(") {
+        const callClose = findMatchingDelimiter(source, afterBrace, "(", ")");
+        if (callClose === -1) continue;
+        const outerClose = skipWhitespace(source, callClose + 1);
+        if (source[outerClose] !== ")") continue;
+        endIdx = outerClose;
+      } else {
+        continue;
+      }
+    } else {
+      const callOpen = skipWhitespace(source, closeBrace + 1);
+      if (source[callOpen] !== "(") continue;
+      const callClose = findMatchingDelimiter(source, callOpen, "(", ")");
+      if (callClose === -1) continue;
+      endIdx = callClose;
+    }
+    const body = source.slice(openBrace + 1, closeBrace);
+    if (!isPolyfillBody(body)) continue;
+    const matchedSnippet = source.slice(startIdx, endIdx + 1);
+    result += source.slice(lastIdx, startIdx) + "void 0";
+    lastIdx = endIdx + 1;
+    matches.push({
+      target: extractTargetFromMatch(match),
+      kind: "guardedIife",
+      bytes: byteLength(matchedSnippet)
+    });
+  }
+  result += source.slice(lastIdx);
+  return { code: result, matches };
+}
+function stripGuardedTernaries(source) {
+  let code = source;
+  const matches = [];
+  {
+    let result = "";
+    let lastIdx = 0;
+    for (const match of code.matchAll(NEGATED_TERNARY_HEAD_RE)) {
+      const startIdx = match.index;
+      if (startIdx === void 0 || startIdx < lastIdx) continue;
+      const exprStart = startIdx + match[0].length;
+      const expr = matchPolyfillExprEnd(code, exprStart, true);
+      if (!expr) continue;
+      const tail = code.slice(expr.endIdx + 1).match(TERNARY_NOOP_TAIL_RE);
+      if (!tail) continue;
+      const endIdx = expr.endIdx + tail[0].length;
+      const matchedSnippet = code.slice(startIdx, endIdx + 1);
+      result += code.slice(lastIdx, startIdx) + "void 0";
+      lastIdx = endIdx + 1;
+      matches.push({
+        target: extractTargetFromMatch(match),
+        kind: "ternary",
+        bytes: byteLength(matchedSnippet)
+      });
+    }
+    result += code.slice(lastIdx);
+    code = result;
+  }
+  {
+    let result = "";
+    let lastIdx = 0;
+    for (const match of code.matchAll(POSITIVE_TERNARY_HEAD_RE)) {
+      const startIdx = match.index;
+      if (startIdx === void 0 || startIdx < lastIdx) continue;
+      const exprStart = startIdx + match[0].length;
+      const expr = matchPolyfillExprEnd(code, exprStart, true);
+      if (!expr) continue;
+      const matchedSnippet = code.slice(startIdx, expr.endIdx + 1);
+      result += code.slice(lastIdx, startIdx) + "void 0";
+      lastIdx = expr.endIdx + 1;
+      matches.push({
+        target: extractTargetFromMatch(match),
+        kind: "ternary",
+        bytes: byteLength(matchedSnippet)
+      });
+    }
+    result += code.slice(lastIdx);
+    code = result;
+  }
+  return { code, matches };
 }
 function stripBalancedPattern(source, regex, openChar, closeChar, replacement, kind) {
   let result = "";
@@ -76,14 +431,92 @@ function stripBalancedPattern(source, regex, openChar, closeChar, replacement, k
     const closeIdx = findMatchingDelimiter(source, openIdx, openChar, closeChar);
     if (closeIdx === -1) continue;
     const matchedSnippet = source.slice(startIdx, closeIdx + 1);
-    result += source.slice(lastIdx, startIdx) + replacement;
+    const effectiveReplacement = kind === "ifBlock" && replacement === "" && needsEmptyBlockForIfRemoval(source, startIdx) ? "{}" : replacement;
+    result += source.slice(lastIdx, startIdx) + effectiveReplacement;
     lastIdx = closeIdx + 1;
-    const targetName = match[1] ?? match[2] ?? match[3] ?? "unknown";
     matches.push({
-      target: targetName,
+      target: extractTargetFromMatch(match),
       kind,
       bytes: byteLength(matchedSnippet)
     });
+  }
+  result += source.slice(lastIdx);
+  return { code: result, matches };
+}
+function stripGuardedExpressions(source) {
+  let result = "";
+  let lastIdx = 0;
+  const matches = [];
+  for (const match of source.matchAll(GUARDED_EXPR_HEAD_RE)) {
+    const startIdx = match.index;
+    if (startIdx === void 0 || startIdx < lastIdx) continue;
+    const exprStart = startIdx + match[0].length;
+    const expr = matchPolyfillExprEnd(source, exprStart, false);
+    if (!expr) continue;
+    const matchedSnippet = source.slice(startIdx, expr.endIdx + 1);
+    result += source.slice(lastIdx, startIdx) + "void 0";
+    lastIdx = expr.endIdx + 1;
+    matches.push({
+      target: extractTargetFromMatch(match),
+      kind: expr.isIife ? "guardedIife" : "guardedAssign",
+      bytes: byteLength(matchedSnippet)
+    });
+  }
+  result += source.slice(lastIdx);
+  return { code: result, matches };
+}
+function stripBracelessIfStatements(source) {
+  let result = "";
+  let lastIdx = 0;
+  const matches = [];
+  for (const match of source.matchAll(GUARDED_IF_SINGLE_RE)) {
+    const startIdx = match.index;
+    if (startIdx === void 0 || startIdx < lastIdx) continue;
+    const stmtStart = startIdx + match[0].length;
+    if (source[stmtStart] === "{") continue;
+    const expr = matchPolyfillExprEnd(source, stmtStart, true);
+    if (!expr) continue;
+    const matchedSnippet = source.slice(startIdx, expr.endIdx + 1);
+    result += source.slice(lastIdx, startIdx) + "void 0";
+    lastIdx = expr.endIdx + 1;
+    matches.push({
+      target: extractTargetFromMatch(match),
+      kind: "ifBlock",
+      bytes: byteLength(matchedSnippet)
+    });
+  }
+  result += source.slice(lastIdx);
+  return { code: result, matches };
+}
+function stripDirectAssignments(source) {
+  let result = "";
+  let lastIdx = 0;
+  const matches = [];
+  for (const match of source.matchAll(DIRECT_ASSIGN_RE)) {
+    const startIdx = match.index;
+    if (startIdx === void 0 || startIdx < lastIdx) continue;
+    const target = match[1] ?? "unknown";
+    const rhsStart = startIdx + match[0].length;
+    const fnEnd = matchFunctionLiteralEnd(source, rhsStart);
+    if (fnEnd !== -1 && isSafeExpressionBoundary(source, fnEnd + 1)) {
+      const matchedSnippet = source.slice(startIdx, fnEnd + 1);
+      result += source.slice(lastIdx, startIdx) + "void 0";
+      lastIdx = fnEnd + 1;
+      matches.push({
+        target,
+        kind: "directAssign",
+        bytes: byteLength(matchedSnippet)
+      });
+    } else {
+      const matchedSnippet = match[0];
+      result += source.slice(lastIdx, startIdx) + "void 0 && ";
+      lastIdx = startIdx + matchedSnippet.length;
+      matches.push({
+        target,
+        kind: "directAssign",
+        bytes: byteLength(matchedSnippet)
+      });
+    }
   }
   result += source.slice(lastIdx);
   return { code: result, matches };
@@ -113,6 +546,12 @@ function stripCloudflareBeacon(source, options = {}) {
   const originalBytes = byteLength(source);
   let code = source;
   const matches = [];
+  const earlyIife = stripEarlyReturnIifes(code);
+  code = earlyIife.code;
+  matches.push(...earlyIife.matches);
+  const ternaries = stripGuardedTernaries(code);
+  code = ternaries.code;
+  matches.push(...ternaries.matches);
   const defProp = stripBalancedPattern(
     code,
     GUARDED_DEFINE_PROPERTY_RE,
@@ -123,6 +562,9 @@ function stripCloudflareBeacon(source, options = {}) {
   );
   code = defProp.code;
   matches.push(...defProp.matches);
+  const guardedExprs = stripGuardedExpressions(code);
+  code = guardedExprs.code;
+  matches.push(...guardedExprs.matches);
   const ifBlock = stripBalancedPattern(
     code,
     GUARDED_IF_BLOCK_RE,
@@ -133,14 +575,12 @@ function stripCloudflareBeacon(source, options = {}) {
   );
   code = ifBlock.code;
   matches.push(...ifBlock.matches);
-  code = code.replace(DIRECT_ASSIGN_RE, (full, target) => {
-    matches.push({
-      target,
-      kind: "directAssign",
-      bytes: byteLength(full)
-    });
-    return "void 0 && ";
-  });
+  const ifSingle = stripBracelessIfStatements(code);
+  code = ifSingle.code;
+  matches.push(...ifSingle.matches);
+  const directAssign = stripDirectAssignments(code);
+  code = directAssign.code;
+  matches.push(...directAssign.matches);
   if (endpoint) {
     code = code.replace(UPSTREAM_RUM_RE, endpoint);
   }

@@ -5,6 +5,29 @@ All notable changes to **[@roier/faro](https://github.com/roier/faro)** will be 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-02
+
+### Added
+- **GitHub Actions CI & Daily Upstream `beacon.min.js` Drift Check (`.github/workflows/ci.yml`)**:
+  - Added CI workflow running `npm run typecheck && npm run build && npm test` across Node 20 and Node 22 on `push` to `main` and `pull_request`.
+  - Added daily scheduled (`0 14 * * *`) + `workflow_dispatch` drift-detection job fetching live `https://static.cloudflareinsights.com/beacon.min.js`, stripping via `node bin/faro.mjs --out /tmp/metrics.js --json`, validating syntax via `node --check /tmp/metrics.js`, auditing via `--verify`, and failing loudly if `remainingPolyfills.length > 0` or syntax fails.
+- **Reusable Composite GitHub Action (`action.yml` for `uses: roier/faro@v1`)**:
+  - Added zero-install composite GitHub Action with inputs (`out`, `endpoint`, `source`, `verify-url`, `verify-rum`, `node-version`) and outputs (`saved-bytes`, `stripped-count`, `out-path`, `remaining-polyfills`) to generate stripped `/metrics.js` in CI and optionally verify live deploys with `--verify` / `--verify-rum`.
+- **Expanded Polyfill Engine Coverage & Regression Snapshot Fixtures (`src/strip.ts`, `test/faro.test.mjs`)**:
+  - Expanded `LEGACY_TARGETS` to cover ES2022–ES2024 helpers (`Array.prototype.toReversed`, `Array.prototype.toSorted`, `Array.prototype.toSpliced`, `String.prototype.replaceAll`, `Object.fromEntries`) in addition to `at`, `findLast`, `findLastIndex`, `flat`, `flatMap`, `includes`, `startsWith`, `endsWith`, and `Object.hasOwn`.
+  - Added support for minified ternary polyfills (negated and positive branches), early-return IIFEs, guarded `&&`/`||` IIFEs and parenthesized assignments, `"method"in Owner` and `void 0===Target` guards, braceless `if` statements, `else if` preservation, and regex/comment-safe balanced delimiter scanning.
+  - Hardened detection and guard regexes with call-site lookaheads (`(?![.(\w$])`) so modern call sites like `if (!Object.hasOwn(obj, "k"))` never false-positive.
+  - Added comprehensive snapshot regression fixtures verified with both `node --check` and runtime execution, plus unit tests validating `action.yml` and `.github/workflows/ci.yml`.
+- **Production Edge & Cloudflare API Templates (`examples/`)**:
+  - `examples/cloudflare-pages.md` (`functions/metrics.ts` & `functions/metrics.js` with `cf.cacheTtl` + `X-Faro-Saved-Bytes`)
+  - `examples/netlify-edge.md` (Netlify Edge Function proxy with durable CDN caching)
+  - `examples/vercel-edge.md` (Vercel Edge Route Handler & framework-agnostic Edge Middleware)
+  - `examples/disable-auto-inject.md` (safe, dry-run-by-default idempotent Cloudflare API script and `curl` guide for setting `enabled: false` + `inclusive: false` while keeping `/cdn-cgi/rum` active)
+
+### Changed
+- Added CI status badge, GitHub Action (`uses: roier/faro@v1`) documentation, and Edge template directory links to `README.md`.
+- Updated `ROADMAP.md` with completed `v1.2.0` milestones and included `action.yml` and `examples/` in `package.json` `files`.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added
