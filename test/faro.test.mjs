@@ -1,16 +1,26 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import {
   DEFAULT_BEACON_URL,
   auditBeacon,
   stripCloudflareBeacon,
 } from "../src/strip.mjs";
+import {
+  checkCspCompatibility,
+  checkMetricsHeaders,
+  extractMetaCsp,
+  inspectBeaconHtml,
+} from "../src/verify.mjs";
 import worker from "../worker/index.js";
+
+const execFileAsync = promisify(execFile);
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const binPath = path.join(rootDir, "bin/faro.mjs");
@@ -171,8 +181,206 @@ describe("Faro CLI (bin/faro.mjs)", () => {
         encoding: "utf8",
       });
       assert.ok(helpOut.includes("npx github:roier/faro"));
+      assert.ok(helpOut.includes("--verify-rum"));
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Faro RUM, header, and CSP verification", () => {
+  it("evaluates CSP compatibility across directives, strict-dynamic nonces, and meta tags", () => {
+    assert.deepEqual(
+      checkCspCompatibility(null, { origin: "https://example.com" }),
+      {
+        present: false,
+        compatible: true,
+        scriptAllowed: true,
+        connectAllowed: true,
+        issues: [],
+        warnings: [],
+      },
+    );
+
+    const okCsp = checkCspCompatibility(
+      "default-src 'none'; script-src 'self'; connect-src 'self'",
+      { origin: "https://example.com" },
+    );
+    assert.equal(okCsp.present, true);
+    assert.equal(okCsp.compatible, true);
+
+    const blockedConnect = checkCspCompatibility(
+      "default-src 'self'; connect-src https://api.other.com",
+      { origin: "https://example.com" },
+    );
+    assert.equal(blockedConnect.compatible, false);
+    assert.equal(blockedConnect.scriptAllowed, true);
+    assert.equal(blockedConnect.connectAllowed, false);
+
+    const strictWithoutNonce = checkCspCompatibility(
+      "script-src 'strict-dynamic' 'nonce-abc123'; connect-src 'self'",
+      { origin: "https://example.com", hasScriptNonce: false },
+    );
+    assert.equal(strictWithoutNonce.compatible, false);
+
+    const strictWithNonce = checkCspCompatibility(
+      "script-src 'strict-dynamic' 'nonce-abc123'; connect-src 'self'",
+      { origin: "https://example.com", hasScriptNonce: true },
+    );
+    assert.equal(strictWithNonce.compatible, true);
+
+    const metaPolicies = extractMetaCsp(
+      `<head><meta content="default-src 'self'; connect-src https://example.com" http-equiv="Content-Security-Policy"></head>`,
+    );
+    assert.equal(metaPolicies.length, 1);
+    assert.equal(
+      checkCspCompatibility(metaPolicies, { origin: "https://example.com" }).compatible,
+      true,
+    );
+  });
+
+  it("validates Content-Type, Cache-Control, and X-Content-Type-Options headers", () => {
+    const good = checkMetricsHeaders({
+      "Content-Type": "application/javascript; charset=utf-8",
+      "Cache-Control": "public, max-age=86400, s-maxage=86400",
+      "X-Content-Type-Options": "nosniff",
+    });
+    assert.equal(good.ok, true);
+    assert.equal(good.maxAge, 86400);
+    assert.equal(good.sMaxAge, 86400);
+    assert.deepEqual(good.warnings, []);
+
+    const bad = checkMetricsHeaders({
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    assert.equal(bad.ok, false);
+    assert.equal(bad.contentTypeOk, false);
+    assert.equal(bad.cacheControlOk, false);
+    assert.equal(bad.warnings.length, 1);
+  });
+
+  it("inspects HTML for /metrics.js, nonce attributes, and legacy Edge beacon", () => {
+    const clean = inspectBeaconHtml(
+      `<!doctype html><html><head><!-- <script src="https://static.cloudflareinsights.com/beacon.min.js"></script> --><script defer nonce="n1" src="/metrics.js"></script></head></html>`,
+    );
+    assert.equal(clean.hasFirstPartyMetrics, true);
+    assert.equal(clean.hasScriptNonce, true);
+    assert.equal(clean.hasEdgeBeacon, false);
+  });
+
+  it("runs --verify-rum end-to-end against a live HTTP server (PASS and FAIL cases)", async () => {
+    const strippedBeacon = stripCloudflareBeacon(FALLBACK_FIXTURE).code;
+    let mode = "pass";
+    let sawMobileUa = false;
+    let sawRumHeaders = false;
+
+    const server = http.createServer(async (req, res) => {
+      const reqUrl = new URL(req.url, "http://127.0.0.1");
+
+      if (req.method === "GET" && reqUrl.pathname === "/") {
+        sawMobileUa = /Chrome\/.*Mobile/.test(req.headers["user-agent"] || "");
+        if (mode === "pass") {
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy":
+              "default-src 'self'; script-src 'self'; connect-src 'self'",
+          });
+          res.end(
+            `<!doctype html><html><head><script defer src="/metrics.js" data-cf-beacon='{"token":"t"}'></script></head><body>ok</body></html>`,
+          );
+        } else {
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy": "default-src 'self'; connect-src https://blocked.invalid",
+          });
+          res.end(
+            `<!doctype html><html><head><script defer src="/metrics.js"></script></head><body>fail</body></html>`,
+          );
+        }
+        return;
+      }
+
+      if (req.method === "GET" && reqUrl.pathname === "/metrics.js") {
+        if (mode === "pass") {
+          res.writeHead(200, {
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Cache-Control": "public, max-age=86400, s-maxage=86400",
+            "X-Content-Type-Options": "nosniff",
+          });
+          res.end(strippedBeacon);
+        } else {
+          res.writeHead(200, {
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Cache-Control": "no-store",
+          });
+          res.end(strippedBeacon);
+        }
+        return;
+      }
+
+      if (req.method === "POST" && reqUrl.pathname === "/cdn-cgi/rum") {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const rawBody = Buffer.concat(chunks).toString("utf8");
+        sawRumHeaders =
+          Boolean(req.headers.origin) &&
+          Boolean(req.headers.referer) &&
+          req.headers["content-type"] === "application/json" &&
+          rawBody === "{}";
+        res.writeHead(mode === "pass" ? 204 : 403);
+        res.end();
+        return;
+      }
+
+      res.writeHead(404);
+      res.end("not found");
+    });
+
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const { stdout: passOut } = await execFileAsync(
+        process.execPath,
+        [binPath, "--verify-rum", baseUrl, "--json"],
+        { encoding: "utf8" },
+      );
+      const passReport = JSON.parse(passOut);
+      assert.equal(passReport.ok, true);
+      assert.equal(passReport.mode, "rum");
+      assert.equal(passReport.html.ok, true);
+      assert.equal(passReport.html.csp.compatible, true);
+      assert.equal(passReport.script.ok, true);
+      assert.equal(passReport.script.headers.ok, true);
+      assert.equal(passReport.rum.ok, true);
+      assert.equal(passReport.rum.status, 204);
+      assert.equal(sawMobileUa, true);
+      assert.equal(sawRumHeaders, true);
+
+      mode = "fail";
+      let failExitCode = 0;
+      let failOut = "";
+      try {
+        await execFileAsync(
+          process.execPath,
+          [binPath, "--verify-rum", baseUrl, "--json"],
+          { encoding: "utf8" },
+        );
+      } catch (err) {
+        failExitCode = err.code;
+        failOut = err.stdout;
+      }
+      assert.equal(failExitCode, 1);
+      const failReport = JSON.parse(failOut);
+      assert.equal(failReport.ok, false);
+      assert.equal(failReport.html.csp.compatible, false);
+      assert.equal(failReport.script.headers.cacheControlOk, false);
+      assert.equal(failReport.rum.ok, false);
+      assert.equal(failReport.rum.status, 403);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
     }
   });
 });

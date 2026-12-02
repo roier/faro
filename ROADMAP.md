@@ -8,7 +8,7 @@ Planned milestones and incremental improvements for **[@roier/faro](https://gith
 
 - [ ] **GitHub Actions CI & live upstream `beacon.min.js` drift check** — Add `.github/workflows/ci.yml` running `npm test` on PRs plus a scheduled daily job that fetches live `https://static.cloudflareinsights.com/beacon.min.js`, strips it, validates syntax via `node --check`, and fails loudly if new legacy polyfill patterns appear.
 - [ ] **Reusable GitHub Action (`action.yml` for `uses: roier/faro@v1`)** — Package a reusable GitHub Action that builds a stripped `/metrics.js` file during CI and optionally runs `--verify` against a live or preview URL post-deploy.
-- [ ] **End-to-end RUM collector & header verifier (`--verify-rum`)** — Extend `bin/faro.mjs` to test `POST /cdn-cgi/rum?` (`HTTP 204`), verify `Cache-Control` / `Content-Type` headers on `/metrics.js`, and check `Content-Security-Policy` compatibility.
+- [x] **End-to-end RUM collector & header verifier (`--verify-rum`)** — Extend `bin/faro.mjs` to test `POST /cdn-cgi/rum?` (`HTTP 204`), verify `Cache-Control` / `Content-Type` headers on `/metrics.js`, and check `Content-Security-Policy` compatibility.
 - [ ] **Automated Lighthouse & byte-savings benchmark report (`benchmarks/`)** — Add a reproducible benchmark script and `benchmarks/README.md` comparing upstream vs. Faro-stripped raw/gzip/brotli sizes and Lighthouse `legacy-javascript` audit scores.
 
 ## Edge & Deployment Templates

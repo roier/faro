@@ -60,6 +60,7 @@ npx github:roier/faro --out public/metrics.js
 | `--source <url>` | `https://static.cloudflareinsights.com/beacon.min.js` | Upstream beacon URL |
 | `-i, --input <path>` | — | Read raw beacon from a local file instead of fetching |
 | `--verify <url-or-file>` | — | Audit a local file or live URL (sends Mobile Chrome UA) |
+| `--verify-rum <url>` | — | End-to-end check: HTML + CSP, `/metrics.js` headers, and `POST /cdn-cgi/rum?` (`HTTP 204`) |
 | `--json` | `false` | Emit machine-readable JSON output |
 | `-h, --help` | — | Show CLI help |
 
@@ -106,6 +107,9 @@ npx github:roier/faro --verify https://example.com
 
 # 2. Verify live /metrics.js has 0 remaining polyfills & valid JS syntax
 npx github:roier/faro --verify https://example.com/metrics.js
+
+# 3. Run full end-to-end check (HTML + CSP headers, /metrics.js caching/MIME headers, and POST /cdn-cgi/rum? -> HTTP 204)
+npx github:roier/faro --verify-rum https://example.com
 ```
 
 Or directly with `curl`:

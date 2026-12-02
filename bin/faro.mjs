@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -7,10 +8,11 @@ import {
   auditBeacon,
   stripCloudflareBeacon,
 } from "../src/strip.mjs";
+import { MOBILE_CHROME_UA, verifyRumEndToEnd } from "../src/verify.mjs";
 
-const VERSION = "1.0.0";
-const MOBILE_CHROME_UA =
-  "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+const { version: VERSION } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
 
 function printHelp() {
   console.log(`faro v${VERSION} — Strip Legacy JavaScript polyfills from Cloudflare Web Analytics beacon.min.js
@@ -25,10 +27,19 @@ Options:
   --source <url>         Upstream beacon URL (default: ${DEFAULT_BEACON_URL})
   -i, --input <path>     Read raw beacon from a local file instead of fetching
   --verify <target>      Verify a local JS file or live URL (HTML or /metrics.js)
+  --verify-rum <url>     End-to-end check: HTML + CSP, /metrics.js headers, POST /cdn-cgi/rum? (204)
   --json                 Output machine-readable JSON summary
   -v, --version          Print version
   -h, --help             Show this help message
 `);
+}
+
+function requireArgValue(argv, index, flag) {
+  const val = argv[index + 1];
+  if (!val || val.startsWith("-")) {
+    throw new Error(`Missing value for ${flag}`);
+  }
+  return val;
 }
 
 function parseArgs(argv) {
@@ -38,6 +49,7 @@ function parseArgs(argv) {
     source: DEFAULT_BEACON_URL,
     input: null,
     verify: null,
+    verifyRum: null,
     json: false,
     help: false,
     version: false,
@@ -52,31 +64,77 @@ function parseArgs(argv) {
     } else if (arg === "--json") {
       opts.json = true;
     } else if (arg === "-o" || arg === "--out") {
-      opts.out = argv[++i];
+      opts.out = requireArgValue(argv, i++, arg);
     } else if (arg.startsWith("--out=")) {
       opts.out = arg.slice(6);
     } else if (arg === "-e" || arg === "--endpoint") {
-      opts.endpoint = argv[++i];
+      opts.endpoint = requireArgValue(argv, i++, arg);
     } else if (arg.startsWith("--endpoint=")) {
       opts.endpoint = arg.slice(11);
     } else if (arg === "--source") {
-      opts.source = argv[++i];
+      opts.source = requireArgValue(argv, i++, arg);
     } else if (arg.startsWith("--source=")) {
       opts.source = arg.slice(9);
     } else if (arg === "-i" || arg === "--input") {
-      opts.input = argv[++i];
+      opts.input = requireArgValue(argv, i++, arg);
     } else if (arg.startsWith("--input=")) {
       opts.input = arg.slice(8);
     } else if (arg === "--verify") {
-      opts.verify = argv[++i];
+      opts.verify = requireArgValue(argv, i++, arg);
     } else if (arg.startsWith("--verify=")) {
       opts.verify = arg.slice(9);
+    } else if (arg === "--verify-rum") {
+      opts.verifyRum = requireArgValue(argv, i++, arg);
+    } else if (arg.startsWith("--verify-rum=")) {
+      opts.verifyRum = arg.slice(13);
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
   }
 
   return opts;
+}
+
+async function runVerifyRum(target, opts) {
+  const report = await verifyRumEndToEnd(target, { endpoint: opts.endpoint });
+
+  if (opts.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    const { html, script, rum } = report;
+    const cspStatus = !html.csp.present
+      ? "NONE (not restricted)"
+      : html.csp.compatible
+        ? "COMPATIBLE"
+        : `INCOMPATIBLE (${html.csp.issues.join("; ")})`;
+
+    const headerSummary = script.headers.ok
+      ? `${script.headers.contentType}; Cache-Control: ${script.headers.cacheControl}`
+      : script.headers.issues.join("; ");
+
+    console.log(
+      `[faro verify-rum] ${report.target}\n` +
+        `  html (${html.url})\n` +
+        `    status                 : ${html.status || "ERROR"}${html.error ? ` (${html.error})` : ""}\n` +
+        `    first-party /metrics.js: ${html.hasFirstPartyMetrics ? "YES" : "NO"}\n` +
+        `    legacy Edge auto-inject: ${html.hasEdgeBeacon ? "DETECTED" : "NONE"}\n` +
+        `    CSP compatibility      : ${cspStatus}\n` +
+        `  script (${script.url})\n` +
+        `    status                 : ${script.status || "ERROR"}${script.error ? ` (${script.error})` : ""}\n` +
+        `    headers                : ${headerSummary}\n` +
+        `    syntax valid           : ${script.syntaxValid ? "YES" : "NO"}\n` +
+        `    remaining polyfills    : ${script.remainingPolyfills.length === 0 ? "0" : script.remainingPolyfills.join(", ")}\n` +
+        `    same-origin rum        : ${script.hasEndpoint ? opts.endpoint : "MISSING"}\n` +
+        `  collector (POST ${rum.url})\n` +
+        `    status                 : ${rum.status ? `HTTP ${rum.status}` : "ERROR"}${rum.ok ? " (expected 204)" : ` (${rum.error})`}\n` +
+        `  overall                  : ${report.ok ? "PASS" : "FAIL"}`,
+    );
+    for (const warning of [...html.csp.warnings, ...script.headers.warnings]) {
+      console.log(`  warning                  : ${warning}`);
+    }
+  }
+
+  if (!report.ok) process.exit(1);
 }
 
 async function runVerify(target, opts) {
@@ -186,6 +244,10 @@ async function main() {
   }
   if (opts.verify) {
     await runVerify(opts.verify, opts);
+    return;
+  }
+  if (opts.verifyRum) {
+    await runVerifyRum(opts.verifyRum, opts);
     return;
   }
 

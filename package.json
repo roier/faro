@@ -1,6 +1,6 @@
 {
   "name": "@roier/faro",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Fix Lighthouse 'Legacy JavaScript' with Cloudflare Web Analytics — Framework-agnostic Cloudflare Worker + zero-dependency CLI",
   "license": "MIT",
   "author": "Roier <https://lab.roier.systems>",
