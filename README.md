@@ -2,6 +2,14 @@
   <img src="./assets/banner.svg" alt="Faro — Fix Lighthouse Legacy JavaScript with Cloudflare Web Analytics by Roier Lab" width="100%" />
 </p>
 
+<p align="center">
+  <a href="https://roier.dev/lab/faro"><strong>Live Interactive Playground</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://roier.dev/blog/faro-fixing-cloudflare-legacy-javascript"><strong>How It Was Built (Engineering Story)</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://roier.dev/lab"><strong>Full Roier Lab Suite</strong></a>
+</p>
+
 # Faro
 
 **Fix Lighthouse "Legacy JavaScript" with Cloudflare Web Analytics — Framework-Agnostic Cloudflare Worker + Zero-Dependency CLI.**
@@ -10,7 +18,7 @@ Cloudflare's default edge-injected `https://static.cloudflareinsights.com/beacon
 
 **Faro** strips every guarded legacy polyfill cleanly using balanced delimiter parsing, rewrites the ingest endpoint to same-origin `/cdn-cgi/rum`, and lets you serve a clean first-party `/metrics.js` in **any stack** (WordPress, Webflow, Shopify Liquid, static HTML, Rails, Go, Next.js, Remix, Hydrogen, Astro).
 
-Part of **[Roier Lab](https://roier.dev/lab#faro)**.
+> Try the live beacon auditor at **[roier.dev/lab/faro](https://roier.dev/lab/faro)** or read the engineering deep dive: **[How Faro Was Built](https://roier.dev/blog/faro-fixing-cloudflare-legacy-javascript)**.
 
 ---
 
@@ -151,6 +159,18 @@ npm test
 
 Runs automated tests against the **real live** `https://static.cloudflareinsights.com/beacon.min.js` (with an automatic offline fixture fallback), validating syntax with `node --check`, verifying `remainingPolyfills.length === 0`, checking `/cdn-cgi/rum`, and testing both the Cloudflare Worker and CLI end-to-end.
 
+---
+
+## Part of [Roier Lab](https://roier.dev/lab)
+
+Explore the sibling open-source tools in the **[Roier Lab Suite](https://roier.dev/lab)**:
+
+| Tool | What It Does | Live Demo | GitHub |
+| :--- | :--- | :--- | :--- |
+| **Tono** | Tactile Web Audio micro-sound UI kit — 1-line CDN + HTML attributes, 0 KB assets | [roier.dev/lab/tono](https://roier.dev/lab/tono) | [roier/tono](https://github.com/roier/tono) |
+| **Axon** | Declarative YAML/JSON interactive isometric architecture diagrams for React | [roier.dev/lab/axon](https://roier.dev/lab/axon) | [roier/axon](https://github.com/roier/axon) |
+| **Tipo** | Zero-CLS self-hosted font metric & CSS fallback override generator | [roier.dev/lab/tipo](https://roier.dev/lab/tipo) | [roier/tipo](https://github.com/roier/tipo) |
+
 ## License
 
-MIT — © 2026 [Roier](https://roier.dev/lab#faro)
+MIT — © 2026 [Roier](https://roier.dev/lab/faro)
