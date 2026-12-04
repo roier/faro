@@ -51,6 +51,7 @@
     "worker",
     "action.yml",
     "examples",
+    "guides",
     "benchmarks",
     "assets",
     "README.md",

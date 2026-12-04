@@ -157,6 +157,12 @@ Drop-in, copy-paste templates for serving first-party `/metrics.js` at the edge 
 | **Vercel Edge** (App Router `app/metrics.js/route.ts` & standalone `middleware.ts`) | [`examples/vercel-edge.md`](./examples/vercel-edge.md) |
 | **Cloudflare API Auto-Injection Toggle** (idempotent dry-run script + `curl` guide keeping `/cdn-cgi/rum` active) | [`examples/disable-auto-inject.md`](./examples/disable-auto-inject.md) |
 
+## Framework Integration Guides (`guides/`)
+
+| Framework | Guide |
+| :--- | :--- |
+| **Next.js (App Router & Static Builds)** (build-time `public/metrics.js`, `middleware.ts` CSP nonce propagation, production-only `<script defer>` in `app/layout.tsx`) | [`guides/nextjs.md`](./guides/nextjs.md) |
+
 ---
 
 ## Complete 3-Step Setup

@@ -5,6 +5,11 @@ All notable changes to **[@roier/faro](https://github.com/roier/faro)** will be 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Next.js Integration Guide (`guides/nextjs.md`)**: Documented build-time `public/metrics.js` generation (`prebuild` & GitHub Action), explicit `next.config.ts` cache/MIME headers, App Router per-request CSP nonce propagation (`middleware.ts`), production-only host-guarded `<script defer>` rendering in `app/layout.tsx`, and post-deploy verification with `faro --verify-rum`.
+
 ## [1.2.0] - 2026-12-02
 
 ### Added

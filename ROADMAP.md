@@ -26,7 +26,7 @@ Planned milestones and incremental improvements for **[@roier/faro](https://gith
 
 ## Framework Integration Guides
 
-- [ ] **Next.js integration guide (`guides/nextjs.md`)** — Document build-time generation into `public/metrics.js`, App Router nonce propagation, and production-only `<script defer>` rendering.
+- [x] **Next.js integration guide (`guides/nextjs.md`)** — Documented build-time generation into `public/metrics.js`, `next.config.ts` cache/MIME headers, App Router CSP nonce propagation (`middleware.ts`), and production-only `<script defer>` rendering in `app/layout.tsx`.
 - [ ] **Astro integration guide (`guides/astro.md`)** — Document an Astro build integration hook that refreshes `public/metrics.js` and wires `data-cf-beacon` cleanly.
 - [ ] **Shopify Hydrogen guide (`guides/shopify-hydrogen.md`)** — Document `CF_BEACON_TOKEN` env wiring, Hydrogen `useNonce()` CSP support, and host allowlisting in `app/root.tsx`.
 - [ ] **WordPress & static CMS guide (`guides/wordpress.md`)** — Document Cloudflare Worker route binding plus `wp_enqueue_script` / `script_loader_tag` attribute injection for WordPress, Webflow, and Ghost sites.
