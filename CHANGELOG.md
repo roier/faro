@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-04
+
 ### Added
+- **Astro Integration Adapter (`@roier/faro/astro`, `src/astro.ts` -> `dist/astro.{mjs,d.ts}`)**:
+  - Added strict TypeScript Astro integration (`faroAstro()`, `refreshMetricsScript()`, `createBeaconAttributes()`, `buildBeaconLoaderSnippet()`) with zero runtime dependencies and full `.d.ts` declarations (`FaroAstroOptions`, `FaroAstroIntegration`, `FaroAstroRefreshResult`, `BeaconScriptAttributes`).
+  - Hooks into `astro:config:setup` and `astro:build:start` to fetch/strip `beacon.min.js`, validate JavaScript syntax via `node:vm`, assert `0` remaining polyfills, write `public/metrics.js` before Astro copies assets to `dist/`, and safely fall back to an existing file on disk when building offline (`fallbackOnNetworkError: true`).
+  - Supports both strict-CSP `<script is:inline {...createBeaconAttributes(...)} />` layout rendering and optional production-guarded `injectScript("head-inline", ...)` injection.
+- **Astro Integration Guide (`guides/astro.md`)**: Documented `@roier/faro/astro`, zero-install `prebuild` and GitHub Action hooks, `FaroBeacon.astro` strict-CSP wiring, `public/_headers` + SSR `src/middleware.ts` cache/CSP headers, and `--verify-rum` validation.
 - **Next.js Integration Guide (`guides/nextjs.md`)**: Documented build-time `public/metrics.js` generation (`prebuild` & GitHub Action), explicit `next.config.ts` cache/MIME headers, App Router per-request CSP nonce propagation (`middleware.ts`), production-only host-guarded `<script defer>` rendering in `app/layout.tsx`, and post-deploy verification with `faro --verify-rum`.
+
+### Changed
+- Added `"types": ["node"]` in `tsconfig.json` for TypeScript 7 compatibility and added `./astro` subpath export in `package.json` plus `dist/astro.mjs` / `dist/astro.d.ts` build output in `scripts/build.mjs`.
+- Updated `README.md` and `ROADMAP.md` with `@roier/faro/astro` usage and `guides/astro.md` links.
 
 ## [1.2.0] - 2026-12-02
 

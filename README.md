@@ -161,6 +161,7 @@ Drop-in, copy-paste templates for serving first-party `/metrics.js` at the edge 
 
 | Framework | Guide |
 | :--- | :--- |
+| **Astro (Static, Hybrid & SSR)** (built-in `@roier/faro/astro` `astro:build:start` hook, `createBeaconAttributes`, `<script is:inline>`, `public/_headers` & `middleware.ts`) | [`guides/astro.md`](./guides/astro.md) |
 | **Next.js (App Router & Static Builds)** (build-time `public/metrics.js`, `middleware.ts` CSP nonce propagation, production-only `<script defer>` in `app/layout.tsx`) | [`guides/nextjs.md`](./guides/nextjs.md) |
 
 ---
@@ -260,14 +261,20 @@ console.log({
 const report: BeaconAudit = auditBeacon(result.code);
 ```
 
+For Astro projects, import the built-in strict TypeScript integration from `@roier/faro/astro` (see [`guides/astro.md`](./guides/astro.md)):
+
+```ts
+import faroAstro from "@roier/faro/astro";
+```
+
 ---
 
 ## Development, Build & Tests
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsc --noEmit)
-npm run build       # Emits dist/strip.{mjs,d.ts}, dist/verify.{mjs,d.ts}, worker/index.js
-npm test            # Live Cloudflare beacon.min.js + Worker + CLI + --verify-rum suite
+npm run build       # Emits dist/{strip,verify,astro}.{mjs,d.ts} & worker/index.js
+npm test            # Live Cloudflare beacon.min.js + Worker + CLI + Astro + --verify-rum suite
 npm run benchmark   # Reproducible raw / gzip / brotli / latency benchmark
 ```
 

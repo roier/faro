@@ -54,13 +54,26 @@ await esbuild.build({
   },
 });
 
-// Rewrite `./strip.ts` -> `./strip.mjs` in dist/verify.mjs
-const verifyDistPath = path.join(distDir, "verify.mjs");
-const verifyCode = fs.readFileSync(verifyDistPath, "utf8").replace(
-  /from\s+["']\.\/strip\.ts["']/g,
-  'from "./strip.mjs"',
-);
-fs.writeFileSync(verifyDistPath, verifyCode, "utf8");
+await esbuild.build({
+  entryPoints: [path.join(root, "src/astro.ts")],
+  outfile: path.join(distDir, "astro.mjs"),
+  bundle: false,
+  format: "esm",
+  platform: "node",
+  target: ["es2022"],
+  banner: {
+    js: "// Faro — Astro integration adapter (built from src/astro.ts)",
+  },
+});
+
+// Rewrite `./strip.ts` -> `./strip.mjs` in dist/verify.mjs and dist/astro.mjs
+for (const entry of ["verify.mjs", "astro.mjs"]) {
+  const distPath = path.join(distDir, entry);
+  const code = fs
+    .readFileSync(distPath, "utf8")
+    .replace(/from\s+["']\.\/strip\.ts["']/g, 'from "./strip.mjs"');
+  fs.writeFileSync(distPath, code, "utf8");
+}
 
 // 3. Build standalone Cloudflare Worker (worker/index.js) from worker/index.ts
 await esbuild.build({
@@ -79,6 +92,7 @@ await esbuild.build({
 for (const file of [
   path.join(distDir, "strip.mjs"),
   path.join(distDir, "verify.mjs"),
+  path.join(distDir, "astro.mjs"),
   path.join(root, "worker/index.js"),
   path.join(root, "bin/faro.mjs"),
 ]) {
@@ -87,8 +101,9 @@ for (const file of [
 
 const stripBytes = fs.statSync(path.join(distDir, "strip.mjs")).size;
 const verifyBytes = fs.statSync(path.join(distDir, "verify.mjs")).size;
+const astroBytes = fs.statSync(path.join(distDir, "astro.mjs")).size;
 const workerBytes = fs.statSync(path.join(root, "worker/index.js")).size;
 
 console.log(
-  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), worker/index.js (${workerBytes} B)`,
+  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), worker/index.js (${workerBytes} B)`,
 );

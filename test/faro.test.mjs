@@ -20,6 +20,11 @@ import {
   extractMetaCsp,
   inspectBeaconHtml,
 } from "../dist/verify.mjs";
+import faroAstro, {
+  buildBeaconLoaderSnippet,
+  createBeaconAttributes,
+  refreshMetricsScript,
+} from "../dist/astro.mjs";
 import worker from "../worker/index.js";
 
 const execFileAsync = promisify(execFile);
@@ -693,5 +698,146 @@ describe("Faro RUM, header, and CSP verification", () => {
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+});
+
+describe("Faro Astro integration (@roier/faro/astro)", () => {
+  it("refreshes public/metrics.js on astro:build:start and injects optional head-inline loader", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "faro-astro-"));
+    try {
+      const publicDir = new URL("./public/", `file://${tmpDir}/`);
+      const injected = [];
+      const infoLogs = [];
+      let capturedResult = null;
+
+      const integration = faroAstro({
+        endpoint: "/cdn-cgi/rum",
+        fetchImpl: async () =>
+          new Response(FALLBACK_FIXTURE, {
+            status: 200,
+            headers: { "Content-Type": "application/javascript" },
+          }),
+        injectBeacon: {
+          token: "tok_astro_123",
+          excludeHosts: ["preview.example.com"],
+        },
+        onResult: (result) => {
+          capturedResult = result;
+        },
+      });
+
+      assert.equal(integration.name, "@roier/faro/astro");
+
+      const logger = {
+        info: (msg) => infoLogs.push(msg),
+        warn: () => {},
+        error: () => {},
+      };
+
+      await integration.hooks["astro:config:setup"]({
+        config: {
+          root: new URL(`file://${tmpDir}/`),
+          publicDir,
+        },
+        command: "build",
+        injectScript: (stage, content) => injected.push({ stage, content }),
+        logger,
+      });
+
+      assert.equal(injected.length, 1);
+      assert.equal(injected[0].stage, "head-inline");
+      assert.match(injected[0].content, /tok_astro_123/);
+      assert.match(injected[0].content, /\/metrics\.js/);
+      assert.match(injected[0].content, /preview\\\.example\\\.com/);
+      await assertValidJsSyntax(injected[0].content, "astro-head-inline");
+
+      await integration.hooks["astro:build:start"]({ logger });
+
+      const outPath = path.join(tmpDir, "public", "metrics.js");
+      const written = await fs.readFile(outPath, "utf8");
+      await assertValidJsSyntax(written, "astro-metrics");
+
+      const audit = auditBeacon(written);
+      assert.deepEqual(audit.remainingPolyfills, []);
+      assert.equal(audit.hasEndpoint, true);
+      assert.ok(capturedResult);
+      assert.equal(capturedResult.fromCacheFallback, false);
+      assert.ok(capturedResult.strip.savedBytes > 0);
+      assert.equal(infoLogs.length, 1);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to existing metrics.js on network error when fallbackOnNetworkError is true", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "faro-astro-fallback-"));
+    try {
+      const outPath = path.join(tmpDir, "public", "metrics.js");
+      await fs.mkdir(path.dirname(outPath), { recursive: true });
+      await fs.writeFile(outPath, "/* cached metrics.js */", "utf8");
+
+      const warnings = [];
+      const res = await refreshMetricsScript({
+        outPath,
+        fetchImpl: async () => {
+          throw new Error("offline");
+        },
+        fallbackOnNetworkError: true,
+        logger: {
+          info: () => {},
+          warn: (msg) => warnings.push(msg),
+          error: () => {},
+        },
+      });
+
+      assert.equal(res.fromCacheFallback, true);
+      assert.equal(res.strip, null);
+      assert.equal(warnings.length, 1);
+      assert.equal(await fs.readFile(outPath, "utf8"), "/* cached metrics.js */");
+
+      await assert.rejects(
+        () =>
+          refreshMetricsScript({
+            outPath: path.join(tmpDir, "public", "missing.js"),
+            fetchImpl: async () => {
+              throw new Error("offline");
+            },
+            fallbackOnNetworkError: true,
+          }),
+        /offline/,
+      );
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("builds strict-CSP script attributes and escapes inline snippet safely", async () => {
+    const attrs = createBeaconAttributes({
+      token: "  abc_123  ",
+      endpoint: "/cdn-cgi/rum",
+      scriptSrc: "metrics.js",
+    });
+
+    assert.equal(attrs.defer, true);
+    assert.equal(attrs.src, "/metrics.js");
+    assert.deepEqual(JSON.parse(attrs["data-cf-beacon"]), {
+      token: "abc_123",
+      send: { to: "/cdn-cgi/rum" },
+    });
+
+    assert.throws(() => createBeaconAttributes({ token: "   " }), /non-empty/);
+
+    const snippet = buildBeaconLoaderSnippet({ token: "tok</script>" });
+    assert.equal(snippet.includes("</script>"), false);
+    await assertValidJsSyntax(snippet, "astro-escaped-snippet");
+  });
+
+  it("documents Astro integration cleanly in guides/astro.md", async () => {
+    const guide = await fs.readFile(path.join(rootDir, "guides/astro.md"), "utf8");
+    assert.match(guide, /@roier\/faro\/astro/);
+    assert.match(guide, /is:inline/);
+    assert.match(guide, /public\/_headers/);
+    assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
+    assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
   });
 });
