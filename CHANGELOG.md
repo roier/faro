@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
+### Added
+- **Shopify Hydrogen Helper (`@roier/faro/hydrogen`, `src/hydrogen.ts` -> `dist/hydrogen.{mjs,d.ts}`)**:
+  - Added edge-safe, zero-dependency strict TypeScript helpers (`getHydrogenBeaconProps()`, `isProductionBeaconHost()`, `resolveRequestBeaconHost()`, `extractBeaconHostname()`, `resolveHydrogenBeaconToken()`, `createBeaconScriptAttributes()`, `METRICS_RESPONSE_HEADERS`) with full `.d.ts` declarations (`HydrogenBeaconEnv`, `HydrogenBeaconHostOptions`, `HydrogenBeaconAttributesOptions`, `HydrogenBeaconScriptProps`, `GetHydrogenBeaconPropsOptions`, `RequestLike`).
+  - Automatically suppresses beacon injection on localhost, loopback IPs, `.local`, `.test`, `.myshopify.dev` Oxygen previews, `.run.app`, `.pages.dev`, `.workers.dev`, `staging.*`, and `preview.*` while supporting explicit `allowedHosts` and `excludeHosts` wildcard rules.
+- **Shopify Hydrogen Integration Guide (`guides/shopify-hydrogen.md`)**:
+  - Documented `public/metrics.js` build-time generation, `CF_BEACON_TOKEN` env wiring, `createContentSecurityPolicy()` strict `'self'` + nonce config in `app/entry.server.tsx`, `useNonce()` + host allowlisting in `app/root.tsx`, cache/MIME headers (`public/_headers` & Express), and post-deploy `faro --verify-rum` checks.
+
+### Changed
+- Added `./hydrogen` subpath export in `package.json`, `dist/hydrogen.{mjs,d.ts}` emit in `scripts/build.mjs`, Hydrogen unit/doc tests in `test/faro.test.mjs`, and guide/API references in `README.md` and `ROADMAP.md`.
+
 ## [1.3.0] - 2026-12-04
 
 ### Added

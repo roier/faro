@@ -61,6 +61,17 @@ await Promise.all([
     },
   }),
   esbuild.build({
+    entryPoints: [path.join(root, "src/hydrogen.ts")],
+    outfile: path.join(distDir, "hydrogen.mjs"),
+    bundle: false,
+    format: "esm",
+    platform: "neutral",
+    target: ["es2022"],
+    banner: {
+      js: "// Faro — Shopify Hydrogen / Remix integration helpers (built from src/hydrogen.ts)",
+    },
+  }),
+  esbuild.build({
     entryPoints: [path.join(root, "worker/index.ts")],
     outfile: path.join(root, "worker/index.js"),
     bundle: true,
@@ -99,6 +110,7 @@ await Promise.all(
     path.join(distDir, "strip.mjs"),
     path.join(distDir, "verify.mjs"),
     path.join(distDir, "astro.mjs"),
+    path.join(distDir, "hydrogen.mjs"),
     path.join(root, "worker/index.js"),
     path.join(root, "bin/faro.mjs"),
   ].map((file) => execFileAsync(process.execPath, ["--check", file])),
@@ -107,8 +119,9 @@ await Promise.all(
 const stripBytes = fs.statSync(path.join(distDir, "strip.mjs")).size;
 const verifyBytes = fs.statSync(path.join(distDir, "verify.mjs")).size;
 const astroBytes = fs.statSync(path.join(distDir, "astro.mjs")).size;
+const hydrogenBytes = fs.statSync(path.join(distDir, "hydrogen.mjs")).size;
 const workerBytes = fs.statSync(path.join(root, "worker/index.js")).size;
 
 console.log(
-  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), worker/index.js (${workerBytes} B)`,
+  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), dist/hydrogen.mjs (${hydrogenBytes} B), worker/index.js (${workerBytes} B)`,
 );

@@ -25,6 +25,15 @@ import faroAstro, {
   createBeaconAttributes,
   refreshMetricsScript,
 } from "../dist/astro.mjs";
+import {
+  METRICS_RESPONSE_HEADERS,
+  createBeaconScriptAttributes,
+  extractBeaconHostname,
+  getHydrogenBeaconProps,
+  isProductionBeaconHost,
+  resolveHydrogenBeaconToken,
+  resolveRequestBeaconHost,
+} from "../dist/hydrogen.mjs";
 import worker from "../worker/index.js";
 
 const execFileAsync = promisify(execFile);
@@ -837,6 +846,152 @@ describe("Faro Astro integration (@roier/faro/astro)", () => {
     assert.match(guide, /@roier\/faro\/astro/);
     assert.match(guide, /is:inline/);
     assert.match(guide, /public\/_headers/);
+    assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
+    assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
+  });
+});
+
+describe("Faro Shopify Hydrogen integration (@roier/faro/hydrogen)", () => {
+  it("normalizes hostnames, forwarded headers, ports, IPv6, and URLs", () => {
+    assert.equal(extractBeaconHostname("Shop.Example.COM:8443"), "shop.example.com");
+    assert.equal(extractBeaconHostname("www.example.com, proxy.internal"), "www.example.com");
+    assert.equal(extractBeaconHostname("https://store.example.com./cart"), "store.example.com");
+    assert.equal(extractBeaconHostname("[::1]:3000"), "::1");
+    assert.equal(extractBeaconHostname("   "), "");
+    assert.equal(extractBeaconHostname(null), "");
+
+    const forwardedReq = {
+      headers: new Headers({
+        "x-forwarded-host": "cdn.example.com, 10.0.0.5",
+        host: "localhost:3000",
+      }),
+      url: "http://127.0.0.1:3000/products/mug",
+    };
+    assert.equal(resolveRequestBeaconHost(forwardedReq), "cdn.example.com");
+
+    const urlFallbackReq = {
+      headers: new Headers(),
+      url: "https://shop.example.com/collections/all",
+    };
+    assert.equal(resolveRequestBeaconHost(urlFallbackReq), "shop.example.com");
+  });
+
+  it("blocks non-production hosts and enforces allowedHosts / excludeHosts", () => {
+    for (const nonProd of [
+      "localhost:3000",
+      "127.0.0.1:8080",
+      "::1",
+      "store.local",
+      "store.test",
+      "preview-123.myshopify.dev",
+      "branch.o2.myshopify.dev",
+      "preview-abc.pages.dev",
+      "store.workers.dev",
+      "store.run.app",
+      "staging.example.com",
+      "preview.example.com",
+    ]) {
+      assert.equal(isProductionBeaconHost(nonProd), false, `expected ${nonProd} to be non-prod`);
+    }
+
+    assert.equal(isProductionBeaconHost("shop.example.com"), true);
+    assert.equal(
+      isProductionBeaconHost("shop.example.com", {
+        allowedHosts: ["www.example.com", "*.shop.example.com"],
+      }),
+      true,
+    );
+    assert.equal(
+      isProductionBeaconHost("other.example.com", {
+        allowedHosts: ["www.example.com", "*.shop.example.com"],
+      }),
+      false,
+    );
+    assert.equal(
+      isProductionBeaconHost("beta.shop.example.com", {
+        allowedHosts: ["*.example.com"],
+        excludeHosts: ["beta.shop.example.com"],
+      }),
+      false,
+    );
+  });
+
+  it("resolves CF_BEACON_TOKEN / PUBLIC_CF_BEACON_TOKEN and builds root.tsx script props with nonce", () => {
+    assert.equal(
+      resolveHydrogenBeaconToken({
+        CF_BEACON_TOKEN: "  tok_private  ",
+        PUBLIC_CF_BEACON_TOKEN: "tok_public",
+      }),
+      "tok_private",
+    );
+    assert.equal(
+      resolveHydrogenBeaconToken({ PUBLIC_CF_BEACON_TOKEN: " tok_public " }),
+      "tok_public",
+    );
+    assert.equal(resolveHydrogenBeaconToken({ CF_BEACON_TOKEN: "   " }), null);
+
+    const withNonce = createBeaconScriptAttributes({
+      token: " tok_123 ",
+      nonce: " nonce_xyz ",
+      scriptSrc: "metrics.js",
+    });
+    assert.deepEqual(withNonce, {
+      defer: true,
+      nonce: "nonce_xyz",
+      src: "/metrics.js",
+      "data-cf-beacon": JSON.stringify({
+        token: "tok_123",
+        send: { to: "/cdn-cgi/rum" },
+      }),
+    });
+
+    const withoutNonce = createBeaconScriptAttributes({ token: "tok_123" });
+    assert.equal("nonce" in withoutNonce, false);
+    assert.throws(() => createBeaconScriptAttributes({ token: "  " }), /non-empty/);
+
+    const prodProps = getHydrogenBeaconProps({
+      env: { CF_BEACON_TOKEN: "tok_prod" },
+      request: new Request("https://www.example.com/"),
+      allowedHosts: ["example.com", "www.example.com"],
+      nonce: "req_nonce",
+    });
+    assert.deepEqual(prodProps, {
+      defer: true,
+      nonce: "req_nonce",
+      src: "/metrics.js",
+      "data-cf-beacon": JSON.stringify({
+        token: "tok_prod",
+        send: { to: "/cdn-cgi/rum" },
+      }),
+    });
+
+    assert.equal(
+      getHydrogenBeaconProps({
+        env: { CF_BEACON_TOKEN: "tok_prod" },
+        request: new Request("https://store-preview.myshopify.dev/"),
+      }),
+      null,
+    );
+    assert.equal(
+      getHydrogenBeaconProps({
+        env: { CF_BEACON_TOKEN: "tok_prod" },
+        host: "www.example.com",
+        enabled: false,
+      }),
+      null,
+    );
+
+    const headerCheck = checkMetricsHeaders(METRICS_RESPONSE_HEADERS);
+    assert.equal(headerCheck.ok, true);
+  });
+
+  it("documents Shopify Hydrogen integration cleanly in guides/shopify-hydrogen.md", async () => {
+    const guide = await fs.readFile(path.join(rootDir, "guides/shopify-hydrogen.md"), "utf8");
+    assert.match(guide, /@roier\/faro\/hydrogen/);
+    assert.match(guide, /CF_BEACON_TOKEN/);
+    assert.match(guide, /useNonce\(\)/);
+    assert.match(guide, /allowedHosts/);
+    assert.match(guide, /app\/root\.tsx/);
     assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
     assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
   });
