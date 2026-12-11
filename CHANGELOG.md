@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **WordPress, Webflow & Ghost Integration Guide (`guides/wordpress.md`)**:
+  - Documented zero-origin-change Cloudflare Worker route binding (`worker/wrangler.toml` + `npx wrangler deploy`) for apex and `www` CMS domains.
+  - Added a production-safe WordPress Must-Use plugin (`wp-content/mu-plugins/faro-beacon.php`) using `wp_enqueue_script` (`$ver = null`, `defer`) and `script_loader_tag` attribute injection (`data-cf-beacon` via `wp_json_encode` + `esc_attr`), environment/staging/admin guards, optimization plugin exclusions, and strict CSP nonce notes.
+  - Added step-by-step setup for **Webflow** (Site Settings -> Head Code + `*.webflow.io` staging behavior) and **Ghost** (Code Injection Site Header & `default.hbs`), plus `--verify-rum` checks and `README.md` / `ROADMAP.md` updates.
+
 ## [1.4.0] - 2026-12-08
 
 ### Added

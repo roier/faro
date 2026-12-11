@@ -164,6 +164,7 @@ Drop-in, copy-paste templates for serving first-party `/metrics.js` at the edge 
 | **Astro (Static, Hybrid & SSR)** (built-in `@roier/faro/astro` `astro:build:start` hook, `createBeaconAttributes`, `<script is:inline>`, `public/_headers` & `middleware.ts`) | [`guides/astro.md`](./guides/astro.md) |
 | **Next.js (App Router & Static Builds)** (build-time `public/metrics.js`, `middleware.ts` CSP nonce propagation, production-only `<script defer>` in `app/layout.tsx`) | [`guides/nextjs.md`](./guides/nextjs.md) |
 | **Shopify Hydrogen (Oxygen, Cloud Run & Cloudflare)** (edge-safe `@roier/faro/hydrogen` helper, `CF_BEACON_TOKEN` wiring, `useNonce()` strict CSP, and host allowlisting in `app/root.tsx`) | [`guides/shopify-hydrogen.md`](./guides/shopify-hydrogen.md) |
+| **WordPress, Webflow & Ghost** (Cloudflare Worker `wrangler.toml` route binding, WordPress `wp_enqueue_script` / `script_loader_tag` MU-plugin, Webflow Head Code & Ghost Code Injection) | [`guides/wordpress.md`](./guides/wordpress.md) |
 
 ---
 

@@ -996,3 +996,19 @@ describe("Faro Shopify Hydrogen integration (@roier/faro/hydrogen)", () => {
     assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
   });
 });
+
+describe("Faro WordPress & static CMS guide (guides/wordpress.md)", () => {
+  it("documents WordPress, Webflow & Ghost integration cleanly in guides/wordpress.md", async () => {
+    const guide = await fs.readFile(path.join(rootDir, "guides/wordpress.md"), "utf8");
+    assert.match(guide, /wrangler\.toml/);
+    assert.match(guide, /wp_enqueue_script/);
+    assert.match(guide, /script_loader_tag/);
+    assert.match(guide, /data-cf-beacon/);
+    assert.match(guide, /Webflow/);
+    assert.match(guide, /Ghost/);
+    assert.match(guide, /disable-auto-inject\.md/);
+    assert.match(guide, /--verify-rum/);
+    assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
+    assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
+  });
+});
