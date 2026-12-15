@@ -164,6 +164,7 @@ Drop-in, copy-paste templates for serving first-party `/metrics.js` at the edge 
 | **Astro (Static, Hybrid & SSR)** (built-in `@roier/faro/astro` `astro:build:start` hook, `createBeaconAttributes`, `<script is:inline>`, `public/_headers` & `middleware.ts`) | [`guides/astro.md`](./guides/astro.md) |
 | **Next.js (App Router & Static Builds)** (build-time `public/metrics.js`, `middleware.ts` CSP nonce propagation, production-only `<script defer>` in `app/layout.tsx`) | [`guides/nextjs.md`](./guides/nextjs.md) |
 | **Shopify Hydrogen (Oxygen, Cloud Run & Cloudflare)** (edge-safe `@roier/faro/hydrogen` helper, `CF_BEACON_TOKEN` wiring, `useNonce()` strict CSP, and host allowlisting in `app/root.tsx`) | [`guides/shopify-hydrogen.md`](./guides/shopify-hydrogen.md) |
+| **Vite, SvelteKit, Vue & React Router** (built-in `@roier/faro/vite` plugin, dev/preview middleware, client-only Rollup asset emit, subpath `base`, and SvelteKit CSP nonce wiring) | [`guides/vite.md`](./guides/vite.md) |
 | **WordPress, Webflow & Ghost** (Cloudflare Worker `wrangler.toml` route binding, WordPress `wp_enqueue_script` / `script_loader_tag` MU-plugin, Webflow Head Code & Ghost Code Injection) | [`guides/wordpress.md`](./guides/wordpress.md) |
 
 ---
@@ -275,14 +276,20 @@ For Shopify Hydrogen storefronts, import the edge-safe strict TypeScript helpers
 import { getHydrogenBeaconProps } from "@roier/faro/hydrogen";
 ```
 
+For Vite, SvelteKit, Vue, and React Router apps, import the strict TypeScript Vite plugin from `@roier/faro/vite` (see [`guides/vite.md`](./guides/vite.md)):
+
+```ts
+import faroVite from "@roier/faro/vite";
+```
+
 ---
 
 ## Development, Build & Tests
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsgo --noEmit)
-npm run build       # Emits dist/{strip,verify,astro,hydrogen}.{mjs,d.ts} & worker/index.js
-npm test            # Live Cloudflare beacon.min.js + Worker + CLI + Astro + Hydrogen + --verify-rum suite
+npm run build       # Emits dist/{strip,verify,astro,hydrogen,vite}.{mjs,d.ts} & worker/index.js
+npm test            # Live Cloudflare beacon.min.js + Worker + CLI + Astro + Hydrogen + Vite + --verify-rum suite
 npm run benchmark   # Reproducible raw / gzip / brotli / latency benchmark
 ```
 

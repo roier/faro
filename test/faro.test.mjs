@@ -34,6 +34,13 @@ import {
   resolveHydrogenBeaconToken,
   resolveRequestBeaconHost,
 } from "../dist/hydrogen.mjs";
+import faroVite, {
+  VITE_METRICS_RESPONSE_HEADERS,
+  buildViteBeaconLoaderSnippet,
+  createViteBeaconAttributes,
+  createViteBeaconTags,
+  prepareViteBeacon,
+} from "../dist/vite.mjs";
 import worker from "../worker/index.js";
 
 const execFileAsync = promisify(execFile);
@@ -1007,6 +1014,265 @@ describe("Faro WordPress & static CMS guide (guides/wordpress.md)", () => {
     assert.match(guide, /Webflow/);
     assert.match(guide, /Ghost/);
     assert.match(guide, /disable-auto-inject\.md/);
+    assert.match(guide, /--verify-rum/);
+    assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
+    assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
+  });
+});
+
+describe("Faro Vite plugin (@roier/faro/vite)", () => {
+  it("emits stripped metrics.js in client builds and skips SSR builds by default", async () => {
+    const emitted = [];
+    let callbackResult = null;
+
+    const plugin = faroVite({
+      endpoint: "/cdn-cgi/rum",
+      fetchImpl: async () =>
+        new Response(FALLBACK_FIXTURE, {
+          status: 200,
+          headers: { "Content-Type": "application/javascript" },
+        }),
+      onResult: (res) => {
+        callbackResult = res;
+      },
+    });
+
+    assert.equal(plugin.name, "@roier/faro/vite");
+
+    plugin.configResolved({
+      command: "build",
+      base: "/",
+      build: { ssr: false },
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+
+    await plugin.buildStart();
+    await plugin.generateBundle.call({
+      emitFile: (file) => {
+        emitted.push(file);
+        return "asset-ref-1";
+      },
+    });
+
+    assert.equal(emitted.length, 1);
+    assert.equal(emitted[0].type, "asset");
+    assert.equal(emitted[0].fileName, "metrics.js");
+    await assertValidJsSyntax(emitted[0].source, "vite-emitted-metrics");
+
+    const audit = auditBeacon(emitted[0].source);
+    assert.deepEqual(audit.remainingPolyfills, []);
+    assert.equal(audit.hasEndpoint, true);
+    assert.ok(callbackResult);
+    assert.equal(callbackResult.fromCacheFallback, false);
+    assert.ok(callbackResult.strip.savedBytes > 0);
+
+    // SSR build should skip emitting by default
+    const ssrEmitted = [];
+    const ssrPlugin = faroVite({
+      fetchImpl: async () => new Response(FALLBACK_FIXTURE, { status: 200 }),
+    });
+    ssrPlugin.configResolved({
+      command: "build",
+      base: "/",
+      build: { ssr: true },
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    await ssrPlugin.buildStart();
+    await ssrPlugin.generateBundle.call({
+      emitFile: (file) => {
+        ssrEmitted.push(file);
+        return "ssr-ref";
+      },
+    });
+    assert.equal(ssrEmitted.length, 0);
+  });
+
+  it("serves /metrics.js in vite dev and preview middleware with deduplicated fetch and headers", async () => {
+    let fetchCount = 0;
+    const middlewares = [];
+    const previewMiddlewares = [];
+
+    const plugin = faroVite({
+      fetchImpl: async () => {
+        fetchCount++;
+        return new Response(FALLBACK_FIXTURE, {
+          status: 200,
+          headers: { "Content-Type": "application/javascript" },
+        });
+      },
+    });
+
+    plugin.configResolved({
+      command: "serve",
+      base: "/app/",
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    plugin.configureServer({ middlewares: { use: (fn) => middlewares.push(fn) } });
+    plugin.configurePreviewServer({
+      middlewares: { use: (fn) => previewMiddlewares.push(fn) },
+    });
+
+    assert.equal(middlewares.length, 1);
+    assert.equal(previewMiddlewares.length, 1);
+
+    const invokeMiddleware = (mw, req) =>
+      new Promise((resolve, reject) => {
+        const headers = {};
+        let body = "";
+        let passedNext = false;
+        const res = {
+          statusCode: 0,
+          setHeader: (k, v) => {
+            headers[k] = v;
+          },
+          end: (chunk = "") => {
+            body = chunk;
+            resolve({ statusCode: res.statusCode, headers, body, passedNext });
+          },
+        };
+        Promise.resolve(
+          mw(req, res, (err) => {
+            if (err) {
+              reject(err);
+              return;
+            }
+            passedNext = true;
+            resolve({ statusCode: res.statusCode, headers, body, passedNext });
+          }),
+        ).catch(reject);
+      });
+
+    // Unrelated route passes to next()
+    const miss = await invokeMiddleware(middlewares[0], {
+      method: "GET",
+      url: "/app/main.js",
+    });
+    assert.equal(miss.passedNext, true);
+
+    // Concurrent GET + HEAD share single fetch and return valid headers
+    const [getRes, headRes] = await Promise.all([
+      invokeMiddleware(middlewares[0], {
+        method: "GET",
+        url: "/app/metrics.js?v=123",
+      }),
+      invokeMiddleware(previewMiddlewares[0], {
+        method: "HEAD",
+        url: "/app/metrics.js",
+      }),
+    ]);
+
+    assert.equal(fetchCount, 1);
+    assert.equal(getRes.statusCode, 200);
+    assert.equal(headRes.statusCode, 200);
+    assert.equal(headRes.body, "");
+    assert.equal(auditBeacon(getRes.body).remainingPolyfills.length, 0);
+    assert.ok(Number(getRes.headers["X-Faro-Saved-Bytes"]) > 0);
+    assert.ok(Number(getRes.headers["X-Faro-Stripped-Count"]) >= 1);
+    assert.equal(checkMetricsHeaders(getRes.headers).ok, true);
+    assert.equal(checkMetricsHeaders(VITE_METRICS_RESPONSE_HEADERS).ok, true);
+  });
+
+  it("injects transformIndexHtml tags in both strict-CSP external and prodOnly inline modes", async () => {
+    const devPlugin = faroVite({
+      injectBeacon: {
+        token: "tok_vite_dev",
+        excludeHosts: ["beta.example.com"],
+        nonce: "nonce_dev",
+      },
+    });
+    devPlugin.configResolved({ command: "serve", base: "/docs/" });
+    assert.deepEqual(devPlugin.transformIndexHtml.handler("<html></html>"), []);
+
+    const buildInlinePlugin = faroVite({
+      injectBeacon: {
+        token: "tok_vite_prod",
+        excludeHosts: ["beta.example.com"],
+        nonce: "nonce_123",
+      },
+    });
+    buildInlinePlugin.configResolved({ command: "build", base: "/docs/" });
+    const inlineTags = buildInlinePlugin.transformIndexHtml.handler("<html></html>");
+    assert.equal(inlineTags.length, 1);
+    assert.equal(inlineTags[0].tag, "script");
+    assert.equal(inlineTags[0].attrs.nonce, "nonce_123");
+    assert.equal(inlineTags[0].injectTo, "head");
+    assert.match(inlineTags[0].children, /\/docs\/metrics\.js/);
+    assert.match(inlineTags[0].children, /beta\\\.example\\\.com/);
+    await assertValidJsSyntax(inlineTags[0].children, "vite-inline-loader");
+
+    const strictTags = createViteBeaconTags(
+      { token: "tok_strict", prodOnly: false, nonce: "nonce_strict" },
+      { scriptSrc: "/metrics.js" },
+    );
+    assert.equal(strictTags.length, 1);
+    assert.deepEqual(strictTags[0].attrs, {
+      defer: true,
+      src: "/metrics.js",
+      "data-cf-beacon": JSON.stringify({
+        token: "tok_strict",
+        send: { to: "/cdn-cgi/rum" },
+      }),
+      nonce: "nonce_strict",
+    });
+    assert.equal(strictTags[0].children, undefined);
+
+    const attrs = createViteBeaconAttributes({ token: " tok_v " });
+    assert.equal(attrs.defer, true);
+    assert.equal(attrs.src, "/metrics.js");
+    assert.throws(() => createViteBeaconAttributes({ token: "   " }), /non-empty/);
+
+    const escaped = buildViteBeaconLoaderSnippet({ token: "tok</script>" });
+    assert.equal(escaped.includes("</script>"), false);
+    await assertValidJsSyntax(escaped, "vite-escaped-snippet");
+  });
+
+  it("recovers from network errors using fallbackPath and rejects when no fallback exists", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "faro-vite-fallback-"));
+    try {
+      const fallbackPath = path.join(tmpDir, "public", "metrics.js");
+      await fs.mkdir(path.dirname(fallbackPath), { recursive: true });
+      await fs.writeFile(fallbackPath, "/* cached vite metrics */", "utf8");
+
+      const warnings = [];
+      const fallbackResult = await prepareViteBeacon({
+        fallbackPath,
+        fetchImpl: async () => {
+          throw new Error("network down");
+        },
+        logger: {
+          info: () => {},
+          warn: (msg) => warnings.push(msg),
+          error: () => {},
+        },
+      });
+
+      assert.equal(fallbackResult.fromCacheFallback, true);
+      assert.equal(fallbackResult.strip, null);
+      assert.equal(fallbackResult.code, "/* cached vite metrics */");
+      assert.equal(warnings.length, 1);
+
+      await assert.rejects(
+        () =>
+          prepareViteBeacon({
+            fallbackPath: path.join(tmpDir, "public", "missing.js"),
+            fetchImpl: async () => {
+              throw new Error("network down");
+            },
+          }),
+        /network down/,
+      );
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("documents Vite, SvelteKit, Vue & React Router integration cleanly in guides/vite.md", async () => {
+    const guide = await fs.readFile(path.join(rootDir, "guides/vite.md"), "utf8");
+    assert.match(guide, /@roier\/faro\/vite/);
+    assert.match(guide, /faroVite/);
+    assert.match(guide, /SvelteKit/);
+    assert.match(guide, /Vue/);
+    assert.match(guide, /createViteBeaconAttributes/);
     assert.match(guide, /--verify-rum/);
     assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
     assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);

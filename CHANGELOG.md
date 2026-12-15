@@ -5,13 +5,23 @@ All notable changes to **[@roier/faro](https://github.com/roier/faro)** will be 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-15
 
 ### Added
+- **Vite Plugin & SvelteKit / Vue / React Router Adapter (`@roier/faro/vite`, `src/vite.ts` -> `dist/vite.{mjs,d.ts}`)**:
+  - Added zero-dependency strict TypeScript Vite plugin (`faroVite()`, `prepareViteBeacon()`, `createViteBeaconAttributes()`, `buildViteBeaconLoaderSnippet()`, `createViteBeaconTags()`, `VITE_METRICS_RESPONSE_HEADERS`) with full `.d.ts` declarations (`FaroViteOptions`, `FaroVitePlugin`, `FaroViteBeaconConfig`, `FaroVitePreparedBeacon`, `ViteBeaconScriptAttributes`, and structural Vite hook/server interfaces).
+  - Emits stripped, syntax-validated (`node:vm`), zero-polyfill `metrics.js` as a Rollup build asset via `generateBundle` (automatically skipping SSR server bundles unless `emitInSsr: true`), supports offline `fallbackPath` (`public/metrics.js`) recovery, and respects Vite `base` subpath configurations.
+  - Serves `/metrics.js` in `vite dev` (`configureServer`) and `vite preview` (`configurePreviewServer`) from a deduplicated in-memory cache with `Content-Type`, `Cache-Control`, `X-Content-Type-Options: nosniff`, `X-Faro-Saved-Bytes`, and `X-Faro-Stripped-Count` response headers.
+  - Supports `transformIndexHtml` injection in both strict-CSP external `<script defer>` mode (`prodOnly: false`) and production-host-guarded inline loader mode (`prodOnly: true`, default), with optional `nonce` and `excludeHosts`.
+- **Vite, SvelteKit, Vue & React Router Guide (`guides/vite.md`)**:
+  - Documented `faroVite()` setup, strict CSP vs. production-guarded injection, SvelteKit `app.html` + `createViteBeaconAttributes()`, subpath `base` deploys, `public/_headers`, and `--verify` / `--verify-rum` verification.
 - **WordPress, Webflow & Ghost Integration Guide (`guides/wordpress.md`)**:
   - Documented zero-origin-change Cloudflare Worker route binding (`worker/wrangler.toml` + `npx wrangler deploy`) for apex and `www` CMS domains.
   - Added a production-safe WordPress Must-Use plugin (`wp-content/mu-plugins/faro-beacon.php`) using `wp_enqueue_script` (`$ver = null`, `defer`) and `script_loader_tag` attribute injection (`data-cf-beacon` via `wp_json_encode` + `esc_attr`), environment/staging/admin guards, optimization plugin exclusions, and strict CSP nonce notes.
   - Added step-by-step setup for **Webflow** (Site Settings -> Head Code + `*.webflow.io` staging behavior) and **Ghost** (Code Injection Site Header & `default.hbs`), plus `--verify-rum` checks and `README.md` / `ROADMAP.md` updates.
+
+### Changed
+- Added `./vite` subpath export in `package.json`, `dist/vite.{mjs,d.ts}` emit in `scripts/build.mjs`, Vite unit/middleware/HTML-injection/doc tests in `test/faro.test.mjs`, and Phase 2 milestones in `ROADMAP.md`.
 
 ## [1.4.0] - 2026-12-08
 
