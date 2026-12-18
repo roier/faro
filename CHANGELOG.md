@@ -5,6 +5,20 @@ All notable changes to **[@roier/faro](https://github.com/roier/faro)** will be 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-18
+
+### Added
+- **Nuxt 3/4 & Nitro Server-Route Adapter (`@roier/faro/nuxt`, `src/nuxt.ts` -> `dist/nuxt.{mjs,d.ts}`)**:
+  - Added zero-dependency, edge-safe (`platform: "neutral"`) strict TypeScript Nitro server-route handler (`createNitroMetricsHandler()`) compatible with Nuxt `server/routes/metrics.js.ts` and standalone Nitro servers across Node.js, Cloudflare Workers/Pages, Vercel, Netlify, Deno, and Bun.
+  - Supports `GET` and `HEAD` (returning `405 Method Not Allowed` on other methods), deduplicates concurrent upstream fetches, caches stripped output in memory for `cacheTtlSeconds` (default `86400`), serves stale cache or `fallbackCode` when upstream is unreachable (`X-Faro-Fallback: 1`), and emits `Content-Type`, `Cache-Control`, `X-Content-Type-Options: nosniff`, `X-Faro-Stripped-Count`, and `X-Faro-Saved-Bytes` headers.
+  - Added `faroNuxt()` module (supporting both `modules: [faroNuxt({ ... })]` and `modules: [["@roier/faro/nuxt", { ... }]]`) hooking `nitro:config` to mount a virtual `#faro/metrics-handler` route, configure `routeRules`, automatically register `prerender.routes` on static/`ssr: false` builds, and inject `<head>` tags respecting `app.baseURL`.
+  - Added strict-CSP head helpers (`createNuxtBeaconAttributes()`, `createNuxtHeadScript()`, `buildNuxtBeaconLoaderSnippet()`, `getNuxtBeaconHeadScript()`, `extractNuxtBeaconHostname()`, `resolveNitroRequestHost()`, `isProductionNuxtBeaconHost()`) with automatic `nuxt-security` `event.context.security.nonce` resolution and preview-host filtering.
+- **Nuxt 3/4 & Nitro Integration Guide (`guides/nuxt.md`)**:
+  - Documented `faroNuxt()` setup, `nuxt generate` static prerendering, `server/routes/metrics.js.ts` with `createNitroMetricsHandler()`, SSR per-request CSP nonces via `getNuxtBeaconHeadScript()` + `useRequestEvent()`, `app.baseURL` subpaths, and `--verify-rum` verification.
+
+### Changed
+- Added `./nuxt` subpath export in `package.json`, `dist/nuxt.{mjs,d.ts}` emit in `scripts/build.mjs`, Nuxt/Nitro tests in `test/faro.test.mjs`, and updated `README.md` and `ROADMAP.md`.
+
 ## [1.5.0] - 2026-12-15
 
 ### Added

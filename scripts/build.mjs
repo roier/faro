@@ -83,6 +83,17 @@ await Promise.all([
     },
   }),
   esbuild.build({
+    entryPoints: [path.join(root, "src/nuxt.ts")],
+    outfile: path.join(distDir, "nuxt.mjs"),
+    bundle: false,
+    format: "esm",
+    platform: "neutral",
+    target: ["es2022"],
+    banner: {
+      js: "// Faro — Nuxt 3/4 & Nitro server-route adapter (built from src/nuxt.ts)",
+    },
+  }),
+  esbuild.build({
     entryPoints: [path.join(root, "worker/index.ts")],
     outfile: path.join(root, "worker/index.js"),
     bundle: true,
@@ -106,8 +117,8 @@ for (const entry of fs.readdirSync(distDir)) {
   }
 }
 
-// 3. Rewrite `./strip.ts` -> `./strip.mjs` in dist/verify.mjs, dist/astro.mjs, and dist/vite.mjs
-for (const entry of ["verify.mjs", "astro.mjs", "vite.mjs"]) {
+// 3. Rewrite `./strip.ts` -> `./strip.mjs` in dist/verify.mjs, dist/astro.mjs, dist/vite.mjs, and dist/nuxt.mjs
+for (const entry of ["verify.mjs", "astro.mjs", "vite.mjs", "nuxt.mjs"]) {
   const distPath = path.join(distDir, entry);
   const code = fs
     .readFileSync(distPath, "utf8")
@@ -123,6 +134,7 @@ await Promise.all(
     path.join(distDir, "astro.mjs"),
     path.join(distDir, "hydrogen.mjs"),
     path.join(distDir, "vite.mjs"),
+    path.join(distDir, "nuxt.mjs"),
     path.join(root, "worker/index.js"),
     path.join(root, "bin/faro.mjs"),
   ].map((file) => execFileAsync(process.execPath, ["--check", file])),
@@ -133,8 +145,9 @@ const verifyBytes = fs.statSync(path.join(distDir, "verify.mjs")).size;
 const astroBytes = fs.statSync(path.join(distDir, "astro.mjs")).size;
 const hydrogenBytes = fs.statSync(path.join(distDir, "hydrogen.mjs")).size;
 const viteBytes = fs.statSync(path.join(distDir, "vite.mjs")).size;
+const nuxtBytes = fs.statSync(path.join(distDir, "nuxt.mjs")).size;
 const workerBytes = fs.statSync(path.join(root, "worker/index.js")).size;
 
 console.log(
-  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), dist/hydrogen.mjs (${hydrogenBytes} B), dist/vite.mjs (${viteBytes} B), worker/index.js (${workerBytes} B)`,
+  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), dist/hydrogen.mjs (${hydrogenBytes} B), dist/vite.mjs (${viteBytes} B), dist/nuxt.mjs (${nuxtBytes} B), worker/index.js (${workerBytes} B)`,
 );

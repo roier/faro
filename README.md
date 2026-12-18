@@ -165,6 +165,7 @@ Drop-in, copy-paste templates for serving first-party `/metrics.js` at the edge 
 | **Next.js (App Router & Static Builds)** (build-time `public/metrics.js`, `middleware.ts` CSP nonce propagation, production-only `<script defer>` in `app/layout.tsx`) | [`guides/nextjs.md`](./guides/nextjs.md) |
 | **Shopify Hydrogen (Oxygen, Cloud Run & Cloudflare)** (edge-safe `@roier/faro/hydrogen` helper, `CF_BEACON_TOKEN` wiring, `useNonce()` strict CSP, and host allowlisting in `app/root.tsx`) | [`guides/shopify-hydrogen.md`](./guides/shopify-hydrogen.md) |
 | **Vite, SvelteKit, Vue & React Router** (built-in `@roier/faro/vite` plugin, dev/preview middleware, client-only Rollup asset emit, subpath `base`, and SvelteKit CSP nonce wiring) | [`guides/vite.md`](./guides/vite.md) |
+| **Nuxt 3/4 & Nitro** (edge-safe `@roier/faro/nuxt` Nitro route handler, `faroNuxt()` module, `nuxt-security` CSP nonces, and `nuxt generate` prerendering) | [`guides/nuxt.md`](./guides/nuxt.md) |
 | **WordPress, Webflow & Ghost** (Cloudflare Worker `wrangler.toml` route binding, WordPress `wp_enqueue_script` / `script_loader_tag` MU-plugin, Webflow Head Code & Ghost Code Injection) | [`guides/wordpress.md`](./guides/wordpress.md) |
 
 ---
@@ -282,14 +283,20 @@ For Vite, SvelteKit, Vue, and React Router apps, import the strict TypeScript Vi
 import faroVite from "@roier/faro/vite";
 ```
 
+For Nuxt 3/4 and Nitro apps, import the edge-safe module and server-route handler from `@roier/faro/nuxt` (see [`guides/nuxt.md`](./guides/nuxt.md)):
+
+```ts
+import faroNuxt, { createNitroMetricsHandler } from "@roier/faro/nuxt";
+```
+
 ---
 
 ## Development, Build & Tests
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsgo --noEmit)
-npm run build       # Emits dist/{strip,verify,astro,hydrogen,vite}.{mjs,d.ts} & worker/index.js
-npm test            # Live Cloudflare beacon.min.js + Worker + CLI + Astro + Hydrogen + Vite + --verify-rum suite
+npm run build       # Emits dist/{strip,verify,astro,hydrogen,vite,nuxt}.{mjs,d.ts} & worker/index.js
+npm test            # Live Cloudflare beacon.min.js + Worker + CLI + Astro + Hydrogen + Vite + Nuxt + --verify-rum suite
 npm run benchmark   # Reproducible raw / gzip / brotli / latency benchmark
 ```
 

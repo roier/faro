@@ -41,6 +41,17 @@ import faroVite, {
   createViteBeaconTags,
   prepareViteBeacon,
 } from "../dist/vite.mjs";
+import faroNuxt, {
+  NUXT_METRICS_RESPONSE_HEADERS,
+  buildNuxtBeaconLoaderSnippet,
+  createNitroMetricsHandler,
+  createNuxtBeaconAttributes,
+  createNuxtHeadScript,
+  extractNuxtBeaconHostname,
+  getNuxtBeaconHeadScript,
+  isProductionNuxtBeaconHost,
+  resolveNitroRequestHost,
+} from "../dist/nuxt.mjs";
 import worker from "../worker/index.js";
 
 const execFileAsync = promisify(execFile);
@@ -1273,6 +1284,261 @@ describe("Faro Vite plugin (@roier/faro/vite)", () => {
     assert.match(guide, /SvelteKit/);
     assert.match(guide, /Vue/);
     assert.match(guide, /createViteBeaconAttributes/);
+    assert.match(guide, /--verify-rum/);
+    assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
+    assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
+  });
+});
+
+describe("Faro Nuxt & Nitro adapter (@roier/faro/nuxt)", () => {
+  it("serves stripped /metrics.js in Nitro with deduplicated fetch, HEAD support, and cache/stale fallback", async () => {
+    let fetchCount = 0;
+    let shouldFail = false;
+    const results = [];
+
+    const handler = createNitroMetricsHandler({
+      endpoint: "/collect/rum",
+      cacheTtlSeconds: 60,
+      fetchImpl: async () => {
+        fetchCount++;
+        if (shouldFail) {
+          throw new Error("upstream offline");
+        }
+        return new Response(FALLBACK_FIXTURE, {
+          status: 200,
+          headers: { "Content-Type": "application/javascript" },
+        });
+      },
+      onResult: (res) => {
+        results.push(res);
+      },
+    });
+
+    // Concurrent GET + HEAD share one upstream fetch
+    const [getRes, headRes] = await Promise.all([
+      handler({ method: "GET" }),
+      handler({ node: { req: { method: "HEAD" } } }),
+    ]);
+
+    assert.equal(fetchCount, 1);
+    assert.equal(getRes.status, 200);
+    assert.equal(headRes.status, 200);
+    assert.equal(await headRes.text(), "");
+    assert.equal(getRes.headers.get("X-Faro-Fallback"), "0");
+    assert.ok(Number(getRes.headers.get("X-Faro-Stripped-Count")) >= 1);
+    assert.ok(Number(getRes.headers.get("X-Faro-Saved-Bytes")) > 0);
+    assert.equal(checkMetricsHeaders(Object.fromEntries(getRes.headers.entries())).ok, true);
+    assert.equal(checkMetricsHeaders(NUXT_METRICS_RESPONSE_HEADERS).ok, true);
+
+    const body = await getRes.text();
+    await assertValidJsSyntax(body, "nitro-metrics-js");
+    const audit = auditBeacon(body, { endpoint: "/collect/rum" });
+    assert.deepEqual(audit.remainingPolyfills, []);
+    assert.equal(audit.hasEndpoint, true);
+
+    // Subsequent call within TTL uses memory cache
+    const cachedRes = await handler({ req: { method: "GET" } });
+    assert.equal(fetchCount, 1);
+    assert.equal(cachedRes.status, 200);
+
+    // Non-GET/HEAD returns 405
+    const postRes = await handler({ method: "POST" });
+    assert.equal(postRes.status, 405);
+    assert.equal(postRes.headers.get("Allow"), "GET, HEAD");
+
+    // Zero-TTL handler falls back to stale cache when upstream fails, or fallbackCode / 502 on cold error
+    shouldFail = false;
+    const staleHandler = createNitroMetricsHandler({
+      cacheTtlSeconds: 0,
+      fetchImpl: async () => {
+        if (shouldFail) throw new Error("upstream timeout");
+        return new Response(FALLBACK_FIXTURE, { status: 200 });
+      },
+    });
+    const warmRes = await staleHandler({ method: "GET" });
+    assert.equal(warmRes.status, 200);
+
+    shouldFail = true;
+    const fallbackRes = await staleHandler({ method: "GET" });
+    assert.equal(fallbackRes.status, 200);
+    assert.equal(fallbackRes.headers.get("X-Faro-Fallback"), "1");
+
+    const coldFallbackHandler = createNitroMetricsHandler({
+      fallbackCode: "/* static nuxt fallback */",
+      fetchImpl: async () => {
+        throw new Error("offline");
+      },
+    });
+    const coldFallbackRes = await coldFallbackHandler({ method: "GET" });
+    assert.equal(coldFallbackRes.status, 200);
+    assert.equal(coldFallbackRes.headers.get("X-Faro-Fallback"), "1");
+    assert.equal(await coldFallbackRes.text(), "/* static nuxt fallback */");
+
+    const coldErrorHandler = createNitroMetricsHandler({
+      fetchImpl: async () => new Response("bad gateway", { status: 503 }),
+    });
+    const errRes = await coldErrorHandler({ method: "GET" });
+    assert.equal(errRes.status, 502);
+    assert.match(await errRes.text(), /HTTP 503/);
+    assert.ok(results.length >= 1);
+  });
+
+  it("builds Nuxt head script tags with CSP nonces, host checks, and nuxt-security context", async () => {
+    const attrs = createNuxtBeaconAttributes({
+      token: " tok_nuxt_123 ",
+      nonce: " nonce_abc ",
+      scriptSrc: "metrics.js",
+    });
+    assert.deepEqual(attrs, {
+      defer: true,
+      nonce: "nonce_abc",
+      src: "/metrics.js",
+      "data-cf-beacon": JSON.stringify({
+        token: "tok_nuxt_123",
+        send: { to: "/cdn-cgi/rum" },
+      }),
+    });
+    assert.throws(() => createNuxtBeaconAttributes({ token: "   " }), /non-empty/);
+
+    const strictTag = createNuxtHeadScript({
+      token: "tok_strict",
+      prodOnly: false,
+      nonce: "nonce_strict",
+    });
+    assert.equal(strictTag.src, "/metrics.js");
+    assert.equal(strictTag.nonce, "nonce_strict");
+    assert.equal(strictTag.innerHTML, undefined);
+
+    const inlineTag = createNuxtHeadScript({
+      token: "tok</script>",
+      excludeHosts: ["beta.example.com"],
+      nonce: "nonce_inline",
+    });
+    assert.equal(inlineTag.nonce, "nonce_inline");
+    assert.ok(inlineTag.innerHTML);
+    assert.equal(inlineTag.innerHTML.includes("</script>"), false);
+    assert.match(inlineTag.innerHTML, /beta\\\.example\\\.com/);
+    await assertValidJsSyntax(inlineTag.innerHTML, "nuxt-inline-loader");
+
+    const snippet = buildNuxtBeaconLoaderSnippet({ token: "tok_s" });
+    await assertValidJsSyntax(snippet, "nuxt-snippet");
+
+    // SSR H3Event host + nuxt-security nonce resolution
+    assert.equal(extractNuxtBeaconHostname("App.Example.COM:3000"), "app.example.com");
+    const h3Event = {
+      node: {
+        req: {
+          headers: {
+            "x-forwarded-host": "www.example.com, 10.0.0.2",
+            host: "localhost:3000",
+          },
+          url: "/pricing",
+        },
+      },
+      context: {
+        security: {
+          nonce: "sec_nonce_999",
+        },
+      },
+    };
+    assert.equal(resolveNitroRequestHost(h3Event), "www.example.com");
+    assert.equal(isProductionNuxtBeaconHost("preview.nuxt.dev"), false);
+
+    const ssrScript = getNuxtBeaconHeadScript({
+      token: "tok_ssr",
+      event: h3Event,
+      allowedHosts: ["example.com", "*.example.com"],
+    });
+    assert.deepEqual(ssrScript, {
+      defer: true,
+      nonce: "sec_nonce_999",
+      src: "/metrics.js",
+      "data-cf-beacon": JSON.stringify({
+        token: "tok_ssr",
+        send: { to: "/cdn-cgi/rum" },
+      }),
+    });
+
+    assert.equal(
+      getNuxtBeaconHeadScript({
+        token: "tok_ssr",
+        event: { headers: new Headers({ host: "localhost:3000" }) },
+      }),
+      null,
+    );
+  });
+
+  it("wires Nitro virtual handler, routeRules, prerender, and app.head.script via faroNuxt()", () => {
+    const hooks = {};
+    const nuxtMock = {
+      options: {
+        ssr: false,
+        app: {
+          baseURL: "/docs/",
+          head: { script: [] },
+        },
+      },
+      hook: (name, fn) => {
+        hooks[name] = fn;
+      },
+    };
+
+    const mod = faroNuxt({
+      token: "tok_nuxt_mod",
+      endpoint: "/cdn-cgi/rum",
+      prodOnly: false,
+      nonce: "__CSP_NONCE__",
+    });
+    assert.equal(mod.meta?.name, "@roier/faro/nuxt");
+    mod(undefined, nuxtMock);
+
+    assert.equal(typeof hooks["nitro:config"], "function");
+    const nitroConfig = {};
+    hooks["nitro:config"](nitroConfig);
+
+    assert.ok(nitroConfig.virtual["#faro/metrics-handler"]);
+    assert.match(nitroConfig.virtual["#faro/metrics-handler"], /createNitroMetricsHandler/);
+    assert.deepEqual(nitroConfig.handlers, [
+      { route: "/metrics.js", handler: "#faro/metrics-handler" },
+    ]);
+    assert.deepEqual(nitroConfig.routeRules["/metrics.js"], {
+      headers: NUXT_METRICS_RESPONSE_HEADERS,
+    });
+    assert.deepEqual(nitroConfig.prerender.routes, ["/metrics.js"]);
+
+    assert.equal(nuxtMock.options.app.head.script.length, 1);
+    assert.deepEqual(nuxtMock.options.app.head.script[0], {
+      defer: true,
+      nonce: "__CSP_NONCE__",
+      src: "/docs/metrics.js",
+      "data-cf-beacon": JSON.stringify({
+        token: "tok_nuxt_mod",
+        send: { to: "/cdn-cgi/rum" },
+      }),
+    });
+
+    // Also supports direct Nuxt module invocation: faroNuxt(inlineOptions, nuxt)
+    const directHooks = {};
+    const directNuxt = {
+      options: { ssr: true, app: { baseURL: "/" } },
+      hook: (name, fn) => {
+        directHooks[name] = fn;
+      },
+    };
+    faroNuxt({ endpoint: "/rum" }, directNuxt);
+    const directNitro = {};
+    directHooks["nitro:config"](directNitro);
+    assert.equal(directNitro.prerender, undefined);
+    assert.match(directNitro.virtual["#faro/metrics-handler"], /"\/rum"/);
+  });
+
+  it("documents Nuxt 3/4 & Nitro integration cleanly in guides/nuxt.md", async () => {
+    const guide = await fs.readFile(path.join(rootDir, "guides/nuxt.md"), "utf8");
+    assert.match(guide, /@roier\/faro\/nuxt/);
+    assert.match(guide, /faroNuxt/);
+    assert.match(guide, /createNitroMetricsHandler/);
+    assert.match(guide, /getNuxtBeaconHeadScript/);
+    assert.match(guide, /nuxt-security/);
     assert.match(guide, /--verify-rum/);
     assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
     assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
