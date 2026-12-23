@@ -8,6 +8,13 @@ import {
   auditBeacon,
   stripCloudflareBeacon,
 } from "../dist/strip.mjs";
+import {
+  SUPPORTED_INIT_FRAMEWORKS,
+  applyInitPlan,
+  formatInitPlan,
+  generateInitPlan,
+  isSupportedInitFramework,
+} from "../dist/init.mjs";
 import { MOBILE_CHROME_UA, verifyRumEndToEnd } from "../dist/verify.mjs";
 
 const { version: VERSION } = JSON.parse(
@@ -28,6 +35,12 @@ Options:
   -i, --input <path>     Read raw beacon from a local file instead of fetching
   --verify <target>      Verify a local JS file or live URL (HTML or /metrics.js)
   --verify-rum <url>     End-to-end check: HTML + CSP, /metrics.js headers, POST /cdn-cgi/rum? (204)
+  --init [dir]           Detect framework and emit config + _headers snippets
+  --framework <name>     Override framework detection (${SUPPORTED_INIT_FRAMEWORKS.join(", ")})
+  --token <site_token>   Cloudflare Web Analytics site token for --init snippets
+  --domain <host>        Production domain for --init Worker route & verify commands
+  --write                Write safe standalone scaffold files (e.g. _headers) during --init
+  --force                Overwrite existing scaffold files when used with --init --write
   --json                 Output machine-readable JSON summary
   -v, --version          Print version
   -h, --help             Show this help message
@@ -50,6 +63,13 @@ function parseArgs(argv) {
     input: null,
     verify: null,
     verifyRum: null,
+    init: false,
+    cwd: process.cwd(),
+    framework: null,
+    token: null,
+    domain: null,
+    write: false,
+    force: false,
     json: false,
     help: false,
     version: false,
@@ -63,6 +83,39 @@ function parseArgs(argv) {
       opts.version = true;
     } else if (arg === "--json") {
       opts.json = true;
+    } else if (arg === "--init") {
+      opts.init = true;
+      const next = argv[i + 1];
+      if (next && !next.startsWith("-")) {
+        opts.cwd = path.resolve(process.cwd(), next);
+        i++;
+      }
+    } else if (arg.startsWith("--init=")) {
+      opts.init = true;
+      const dir = arg.slice(7);
+      if (dir) {
+        opts.cwd = path.resolve(process.cwd(), dir);
+      }
+    } else if (arg === "--cwd") {
+      opts.cwd = path.resolve(process.cwd(), requireArgValue(argv, i++, arg));
+    } else if (arg.startsWith("--cwd=")) {
+      opts.cwd = path.resolve(process.cwd(), arg.slice(6));
+    } else if (arg === "--framework") {
+      opts.framework = requireArgValue(argv, i++, arg);
+    } else if (arg.startsWith("--framework=")) {
+      opts.framework = arg.slice(12);
+    } else if (arg === "--token") {
+      opts.token = requireArgValue(argv, i++, arg);
+    } else if (arg.startsWith("--token=")) {
+      opts.token = arg.slice(8);
+    } else if (arg === "--domain") {
+      opts.domain = requireArgValue(argv, i++, arg);
+    } else if (arg.startsWith("--domain=")) {
+      opts.domain = arg.slice(9);
+    } else if (arg === "--write") {
+      opts.write = true;
+    } else if (arg === "--force") {
+      opts.force = true;
     } else if (arg === "-o" || arg === "--out") {
       opts.out = requireArgValue(argv, i++, arg);
     } else if (arg.startsWith("--out=")) {
@@ -93,6 +146,39 @@ function parseArgs(argv) {
   }
 
   return opts;
+}
+
+async function runInit(opts) {
+  if (opts.framework && !isSupportedInitFramework(opts.framework)) {
+    throw new Error(
+      `Unsupported framework "${opts.framework}". Expected one of: ${SUPPORTED_INIT_FRAMEWORKS.join(", ")}`,
+    );
+  }
+
+  const plan = await generateInitPlan({
+    cwd: opts.cwd,
+    ...(opts.framework ? { framework: opts.framework } : {}),
+    ...(opts.token ? { token: opts.token } : {}),
+    ...(opts.domain ? { domain: opts.domain } : {}),
+    endpoint: opts.endpoint,
+  });
+
+  const writeResult = opts.write
+    ? await applyInitPlan(plan, { force: opts.force })
+    : undefined;
+
+  if (opts.json) {
+    console.log(
+      JSON.stringify(
+        writeResult ? { ...plan, writeResult } : plan,
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
+  console.log(formatInitPlan(plan, writeResult));
 }
 
 async function runVerifyRum(target, opts) {
@@ -248,6 +334,10 @@ async function main() {
   }
   if (opts.verifyRum) {
     await runVerifyRum(opts.verifyRum, opts);
+    return;
+  }
+  if (opts.init) {
+    await runInit(opts);
     return;
   }
 

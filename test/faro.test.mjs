@@ -52,6 +52,15 @@ import faroNuxt, {
   isProductionNuxtBeaconHost,
   resolveNitroRequestHost,
 } from "../dist/nuxt.mjs";
+import {
+  SUPPORTED_INIT_FRAMEWORKS,
+  applyInitPlan,
+  buildHeadersSnippet,
+  detectProjectFramework,
+  formatInitPlan,
+  generateInitPlan,
+  isSupportedInitFramework,
+} from "../dist/init.mjs";
 import worker from "../worker/index.js";
 
 const execFileAsync = promisify(execFile);
@@ -1542,5 +1551,257 @@ describe("Faro Nuxt & Nitro adapter (@roier/faro/nuxt)", () => {
     assert.match(guide, /--verify-rum/);
     assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
     assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
+  });
+});
+
+describe("Faro CLI --init project scaffolder (@roier/faro/init)", () => {
+  it("detects Astro, Hydrogen, Next.js, Nuxt, SvelteKit, Vite, Cloudflare Worker, and static fallbacks", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "faro-init-detect-"));
+    try {
+      const cases = [
+        {
+          name: "hydrogen",
+          pkg: { dependencies: { "@shopify/hydrogen": "^2025.1.0", vite: "^6.0.0" } },
+          files: ["vite.config.ts", "tsconfig.json"],
+          expectedFramework: "hydrogen",
+          expectedPublicDir: "public",
+          expectedTs: true,
+        },
+        {
+          name: "astro",
+          pkg: { dependencies: { astro: "^5.0.0" } },
+          files: ["astro.config.mjs"],
+          expectedFramework: "astro",
+          expectedPublicDir: "public",
+          expectedTs: false,
+        },
+        {
+          name: "nextjs",
+          pkg: { dependencies: { next: "^15.0.0", react: "^19.0.0" } },
+          files: ["next.config.ts", "tsconfig.json"],
+          expectedFramework: "nextjs",
+          expectedPublicDir: "public",
+          expectedTs: true,
+        },
+        {
+          name: "nuxt",
+          pkg: { devDependencies: { nuxt: "^3.15.0" } },
+          files: ["nuxt.config.ts"],
+          expectedFramework: "nuxt",
+          expectedPublicDir: "public",
+          expectedTs: true,
+        },
+        {
+          name: "sveltekit",
+          pkg: { devDependencies: { "@sveltejs/kit": "^2.0.0", vite: "^6.0.0" } },
+          files: ["svelte.config.js", "vite.config.ts"],
+          expectedFramework: "sveltekit",
+          expectedPublicDir: "static",
+          expectedTs: true,
+        },
+        {
+          name: "vite",
+          pkg: { devDependencies: { vite: "^6.0.0" } },
+          files: ["vite.config.mjs"],
+          expectedFramework: "vite",
+          expectedPublicDir: "public",
+          expectedTs: false,
+        },
+        {
+          name: "worker",
+          pkg: { devDependencies: { wrangler: "^3.0.0" } },
+          files: ["wrangler.toml"],
+          expectedFramework: "cloudflare-worker",
+          expectedPublicDir: ".",
+          expectedTs: false,
+        },
+        {
+          name: "static",
+          pkg: null,
+          files: ["index.html"],
+          expectedFramework: "static",
+          expectedPublicDir: "public",
+          expectedTs: false,
+        },
+      ];
+
+      for (const testCase of cases) {
+        const dir = path.join(tmpRoot, testCase.name);
+        await fs.mkdir(dir, { recursive: true });
+        if (testCase.pkg) {
+          await fs.writeFile(path.join(dir, "package.json"), JSON.stringify(testCase.pkg), "utf8");
+        }
+        for (const file of testCase.files) {
+          await fs.writeFile(path.join(dir, file), "", "utf8");
+        }
+
+        const detected = await detectProjectFramework(dir);
+        assert.equal(detected.framework, testCase.expectedFramework, `case=${testCase.name}`);
+        assert.equal(detected.publicDir, testCase.expectedPublicDir, `case=${testCase.name}`);
+        assert.equal(detected.usesTypeScript, testCase.expectedTs, `case=${testCase.name}`);
+      }
+
+      // Malformed package.json should never throw and should fall back cleanly
+      const brokenDir = path.join(tmpRoot, "broken-json");
+      await fs.mkdir(brokenDir, { recursive: true });
+      await fs.writeFile(path.join(brokenDir, "package.json"), "{ invalid json", "utf8");
+      const fallback = await detectProjectFramework(brokenDir);
+      assert.equal(fallback.framework, "static");
+      assert.equal(fallback.confidence, "fallback");
+
+      assert.equal(isSupportedInitFramework("astro"), true);
+      assert.equal(isSupportedInitFramework("unknown"), false);
+      assert.ok(SUPPORTED_INIT_FRAMEWORKS.includes("cloudflare-worker"));
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("generates framework snippets, _headers, and safely writes standalone files without clobbering", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "faro-init-apply-"));
+    try {
+      const astroDir = path.join(tmpRoot, "astro-app");
+      await fs.mkdir(astroDir, { recursive: true });
+      await fs.writeFile(
+        path.join(astroDir, "package.json"),
+        JSON.stringify({ name: "astro-demo", dependencies: { astro: "^5.0.0" } }),
+        "utf8",
+      );
+      await fs.writeFile(path.join(astroDir, "astro.config.ts"), "export default {};\n", "utf8");
+
+      const plan = await generateInitPlan({
+        cwd: astroDir,
+        token: "tok_astro'123",
+        endpoint: "/rum",
+        domain: "https://astro.example.com/",
+      });
+
+      assert.equal(plan.detection.framework, "astro");
+      assert.equal(plan.endpoint, "/rum");
+      assert.equal(plan.domain, "astro.example.com");
+      assert.ok(plan.headersSnippet.includes("/metrics.js"));
+      assert.ok(plan.headersSnippet.includes("X-Content-Type-Options: nosniff"));
+      assert.ok(plan.snippets.some((s) => s.targetPath === "astro.config.ts" && s.content.includes("@roier/faro/astro")));
+      assert.ok(plan.snippets.some((s) => s.targetPath === "src/components/FaroBeacon.astro" && s.writeable));
+      assert.ok(plan.snippets.some((s) => s.targetPath === "public/_headers" && s.writeable));
+
+      const formatted = formatInitPlan(plan);
+      assert.match(formatted, /\[faro init\] Detected: Astro/);
+      assert.match(formatted, /--write/);
+
+      // First write creates standalone files (public/_headers & FaroBeacon.astro) without touching astro.config.ts
+      const firstWrite = await applyInitPlan(plan);
+      assert.deepEqual(firstWrite.written.sort(), [
+        "public/_headers",
+        "src/components/FaroBeacon.astro",
+      ]);
+      assert.deepEqual(firstWrite.skipped, []);
+      assert.equal(
+        await fs.readFile(path.join(astroDir, "astro.config.ts"), "utf8"),
+        "export default {};\n",
+      );
+      const writtenHeaders = await fs.readFile(path.join(astroDir, "public/_headers"), "utf8");
+      assert.equal(writtenHeaders, `${buildHeadersSnippet("/metrics.js")}\n`);
+
+      // Second write without --force skips existing files
+      await fs.writeFile(path.join(astroDir, "public/_headers"), "# custom headers\n", "utf8");
+      const secondWrite = await applyInitPlan(plan);
+      assert.deepEqual(secondWrite.written, []);
+      assert.deepEqual(secondWrite.skipped.sort(), [
+        "public/_headers",
+        "src/components/FaroBeacon.astro",
+      ]);
+      assert.equal(
+        await fs.readFile(path.join(astroDir, "public/_headers"), "utf8"),
+        "# custom headers\n",
+      );
+
+      // With force: true, overwrites standalone files
+      const forcedWrite = await applyInitPlan(plan, { force: true });
+      assert.deepEqual(forcedWrite.written.sort(), [
+        "public/_headers",
+        "src/components/FaroBeacon.astro",
+      ]);
+      assert.equal(
+        await fs.readFile(path.join(astroDir, "public/_headers"), "utf8"),
+        `${buildHeadersSnippet("/metrics.js")}\n`,
+      );
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("runs `faro --init` via CLI with --json, --write, --framework, and error handling", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "faro-init-cli-"));
+    try {
+      const viteDir = path.join(tmpRoot, "vite-app");
+      await fs.mkdir(viteDir, { recursive: true });
+      await fs.writeFile(
+        path.join(viteDir, "package.json"),
+        JSON.stringify({ devDependencies: { vite: "^6.0.0" } }),
+        "utf8",
+      );
+      await fs.writeFile(path.join(viteDir, "vite.config.ts"), "export default {};\n", "utf8");
+
+      const jsonOut = execFileSync(
+        process.execPath,
+        [
+          binPath,
+          "--init",
+          viteDir,
+          "--token",
+          "tok_vite_cli",
+          "--endpoint",
+          "/cdn-cgi/rum",
+          "--write",
+          "--json",
+        ],
+        { encoding: "utf8" },
+      );
+      const report = JSON.parse(jsonOut);
+      assert.equal(report.detection.framework, "vite");
+      assert.equal(report.token, "tok_vite_cli");
+      assert.deepEqual(report.writeResult.written, ["public/_headers"]);
+      const headersOnDisk = await fs.readFile(path.join(viteDir, "public/_headers"), "utf8");
+      assert.match(headersOnDisk, /Content-Type: application\/javascript; charset=utf-8/);
+
+      // Override framework to cloudflare-worker
+      const workerOut = execFileSync(
+        process.execPath,
+        [
+          binPath,
+          "--init",
+          "--cwd",
+          viteDir,
+          "--framework",
+          "cloudflare-worker",
+          "--domain",
+          "shop.example.com",
+        ],
+        { encoding: "utf8" },
+      );
+      assert.match(workerOut, /Detected: Cloudflare Worker/);
+      assert.match(workerOut, /shop\.example\.com\/metrics\.js/);
+
+      // Unsupported framework fails cleanly with exit code 1
+      assert.throws(
+        () =>
+          execFileSync(
+            process.execPath,
+            [binPath, "--init", viteDir, "--framework", "rails"],
+            { encoding: "utf8", stdio: "pipe" },
+          ),
+        /Unsupported framework "rails"/,
+      );
+
+      // Help output documents --init
+      const helpOut = execFileSync(process.execPath, [binPath, "--help"], {
+        encoding: "utf8",
+      });
+      assert.match(helpOut, /--init/);
+      assert.match(helpOut, /--framework/);
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

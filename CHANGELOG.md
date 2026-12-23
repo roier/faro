@@ -5,6 +5,18 @@ All notable changes to **[@roier/faro](https://github.com/roier/faro)** will be 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-23
+
+### Added
+- **CLI `--init` Project Scaffolder & Framework Detector (`@roier/faro/init`, `src/init.ts` -> `dist/init.{mjs,d.ts}`, `bin/faro.mjs`)**:
+  - Added strict TypeScript framework detection (`detectProjectFramework()`) and setup plan generation (`generateInitPlan()`, `applyInitPlan()`, `formatInitPlan()`, `buildHeadersSnippet()`) with complete `.d.ts` declarations (`FaroProjectFramework`, `FaroInitDetection`, `FaroInitOptions`, `FaroInitSnippet`, `FaroInitPlan`, `FaroInitWriteResult`).
+  - Automatically detects **Shopify Hydrogen**, **Astro**, **Nuxt / Nitro**, **Next.js**, **SvelteKit**, **Vite**, **Cloudflare Workers**, and **Static / Generic HTML** projects from `package.json` dependencies, config files (`astro.config.*`, `next.config.*`, `nuxt.config.*`, `svelte.config.*`, `vite.config.*`, `wrangler.toml`/`json`/`jsonc`), and `tsconfig.json`.
+  - Emits framework-tailored configuration snippets, CSP-safe `<script defer>` / component snippets, `public/_headers` (or `static/_headers` for SvelteKit) rules, and step-by-step verification commands.
+  - Added `--init [dir]`, `--framework <name>`, `--token <site_token>`, `--domain <host>`, `--cwd <dir>`, `--write`, `--force`, and `--json` support to `bin/faro.mjs`, safely writing standalone scaffold files (`public/_headers`, `static/_headers`, `src/components/FaroBeacon.astro`) without clobbering existing files unless `--force` is specified.
+
+### Changed
+- Added `./init` subpath export in `package.json`, `dist/init.{mjs,d.ts}` emit in `scripts/build.mjs`, CLI & unit tests for `--init` in `test/faro.test.mjs`, and updated `README.md` and `ROADMAP.md`.
+
 ## [1.6.0] - 2026-12-18
 
 ### Added

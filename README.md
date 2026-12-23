@@ -84,10 +84,13 @@ X-Content-Type-Options: nosniff
 
 ## Mode 2 — Zero-Dependency CLI (Build-Time / CI)
 
-Generate a clean `public/metrics.js` during your build step — works with Node.js >= 18 and requires **zero** runtime dependencies:
+Generate a clean `public/metrics.js` during your build step — or auto-detect your framework and generate ready-to-run config + `_headers` snippets with `--init` — with **zero** runtime dependencies (Node.js >= 18):
 
 ```bash
 npx github:roier/faro --out public/metrics.js
+
+# Or inspect your repo and print tailored config + _headers snippets (pass --write to create standalone files like _headers):
+npx github:roier/faro --init
 ```
 
 ### CLI Options
@@ -100,6 +103,12 @@ npx github:roier/faro --out public/metrics.js
 | `-i, --input <path>` | — | Read raw beacon from a local file instead of fetching |
 | `--verify <url-or-file>` | — | Audit a local file or live URL (sends Mobile Chrome UA) |
 | `--verify-rum <url>` | — | End-to-end check: HTML + CSP, `/metrics.js` headers, and `POST /cdn-cgi/rum?` (`HTTP 204`) |
+| `--init [dir]` | `cwd` | Detect Astro, Vite, SvelteKit, Next.js, Hydrogen, Nuxt, or Cloudflare Worker and emit config + `_headers` snippets |
+| `--framework <name>` | auto | Override `--init` framework detection (`astro`, `hydrogen`, `nextjs`, `nuxt`, `sveltekit`, `vite`, `cloudflare-worker`, `static`) |
+| `--token <site_token>` | `YOUR_SITE_TOKEN` | Site token injected into `--init` snippets |
+| `--domain <host>` | `example.com` | Production domain used in `--init` Worker routes & verify commands |
+| `--write` | `false` | Write safe standalone scaffold files (such as `public/_headers`) during `--init` without overwriting existing files |
+| `--force` | `false` | Overwrite existing standalone scaffold files when combined with `--init --write` |
 | `--json` | `false` | Emit machine-readable JSON output |
 | `-v, --version` | — | Print Faro version |
 | `-h, --help` | — | Show CLI help |
@@ -289,14 +298,20 @@ For Nuxt 3/4 and Nitro apps, import the edge-safe module and server-route handle
 import faroNuxt, { createNitroMetricsHandler } from "@roier/faro/nuxt";
 ```
 
+For programmatic framework detection and config/`_headers` scaffolding, import from `@roier/faro/init`:
+
+```ts
+import { generateInitPlan, applyInitPlan } from "@roier/faro/init";
+```
+
 ---
 
 ## Development, Build & Tests
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsgo --noEmit)
-npm run build       # Emits dist/{strip,verify,astro,hydrogen,vite,nuxt}.{mjs,d.ts} & worker/index.js
-npm test            # Live Cloudflare beacon.min.js + Worker + CLI + Astro + Hydrogen + Vite + Nuxt + --verify-rum suite
+npm run build       # Emits dist/{strip,verify,astro,hydrogen,vite,nuxt,init}.{mjs,d.ts} & worker/index.js
+npm test            # Live Cloudflare beacon.min.js + Worker + CLI (--init/--verify-rum) + Astro + Hydrogen + Vite + Nuxt suite
 npm run benchmark   # Reproducible raw / gzip / brotli / latency benchmark
 ```
 
