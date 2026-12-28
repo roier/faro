@@ -243,9 +243,18 @@ declare const NUXT_MODULE_META: {
     readonly name: "@roier/faro/nuxt";
     readonly configKey: "faro";
 };
-export declare function faroNuxt(options?: FaroNuxtModuleOptions): FaroNuxtModule;
-export declare namespace faroNuxt {
-    export { NUXT_MODULE_META as meta };
+export interface FaroNuxtCallable {
+    (options?: FaroNuxtModuleOptions): FaroNuxtModule;
+    (inlineOptions: FaroNuxtModuleOptions, nuxt: FaroNuxtInstance): void;
 }
-export declare function faroNuxt(inlineOptions: FaroNuxtModuleOptions, nuxt: FaroNuxtInstance): void;
+export interface FaroNuxtModuleFactory extends FaroNuxtCallable {
+    readonly meta: typeof NUXT_MODULE_META;
+}
+/**
+ * Nuxt 3/4 module wiring a Nitro server route for first-party `/metrics.js`,
+ * cache/MIME `routeRules`, optional static `prerender`, and `<head>` beacon injection.
+ *
+ * Supports both `modules: [faroNuxt({ token })]` and `modules: [["@roier/faro/nuxt", { token }]]`.
+ */
+export declare const faroNuxt: FaroNuxtModuleFactory;
 export default faroNuxt;

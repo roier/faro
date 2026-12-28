@@ -395,7 +395,7 @@ const NUXT_MODULE_META = {
   name: "@roier/faro/nuxt",
   configKey: "faro"
 };
-function faroNuxt(options = {}, nuxt) {
+function faroNuxtImpl(options = {}, nuxt) {
   if (isFaroNuxtInstance(nuxt)) {
     configureNuxtModule(options, nuxt);
     return;
@@ -408,7 +408,11 @@ function faroNuxt(options = {}, nuxt) {
   );
   return moduleFn;
 }
-faroNuxt.meta = NUXT_MODULE_META;
+const faroNuxtCallable = faroNuxtImpl;
+const faroNuxt = /* @__PURE__ */ Object.assign(
+  faroNuxtCallable,
+  { meta: NUXT_MODULE_META }
+);
 var nuxt_default = faroNuxt;
 export {
   DEFAULT_BEACON_URL,

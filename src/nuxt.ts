@@ -782,12 +782,21 @@ const NUXT_MODULE_META = {
   configKey: "faro",
 } as const;
 
-export function faroNuxt(options?: FaroNuxtModuleOptions): FaroNuxtModule;
-export function faroNuxt(
+export interface FaroNuxtCallable {
+  (options?: FaroNuxtModuleOptions): FaroNuxtModule;
+  (inlineOptions: FaroNuxtModuleOptions, nuxt: FaroNuxtInstance): void;
+}
+
+export interface FaroNuxtModuleFactory extends FaroNuxtCallable {
+  readonly meta: typeof NUXT_MODULE_META;
+}
+
+function faroNuxtImpl(options?: FaroNuxtModuleOptions): FaroNuxtModule;
+function faroNuxtImpl(
   inlineOptions: FaroNuxtModuleOptions,
   nuxt: FaroNuxtInstance,
 ): void;
-export function faroNuxt(
+function faroNuxtImpl(
   options: FaroNuxtModuleOptions = {},
   nuxt?: FaroNuxtInstance,
 ): FaroNuxtModule | void {
@@ -805,6 +814,17 @@ export function faroNuxt(
   return moduleFn;
 }
 
-faroNuxt.meta = NUXT_MODULE_META;
+const faroNuxtCallable: FaroNuxtCallable = faroNuxtImpl;
+
+/**
+ * Nuxt 3/4 module wiring a Nitro server route for first-party `/metrics.js`,
+ * cache/MIME `routeRules`, optional static `prerender`, and `<head>` beacon injection.
+ *
+ * Supports both `modules: [faroNuxt({ token })]` and `modules: [["@roier/faro/nuxt", { token }]]`.
+ */
+export const faroNuxt: FaroNuxtModuleFactory = /* @__PURE__ */ Object.assign(
+  faroNuxtCallable,
+  { meta: NUXT_MODULE_META },
+);
 
 export default faroNuxt;

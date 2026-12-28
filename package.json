@@ -1,6 +1,6 @@
 {
   "name": "@roier/faro",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Fix Lighthouse 'Legacy JavaScript' with Cloudflare Web Analytics — Framework-agnostic Cloudflare Worker + zero-dependency CLI",
   "license": "MIT",
   "author": "Roier <https://lab.roier.systems>",
@@ -25,6 +25,7 @@
     "typescript"
   ],
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/strip.mjs",
   "module": "./dist/strip.mjs",
   "types": "./dist/strip.d.ts",
@@ -67,6 +68,11 @@
       "import": "./dist/init.mjs",
       "default": "./dist/init.mjs"
     },
+    "./budget": {
+      "types": "./dist/budget.d.ts",
+      "import": "./dist/budget.mjs",
+      "default": "./dist/budget.mjs"
+    },
     "./worker": "./worker/index.js"
   },
   "files": [
@@ -91,6 +97,8 @@
     "typecheck": "tsgo --noEmit",
     "build": "node scripts/build.mjs",
     "test": "node --test test/faro.test.mjs",
+    "budget": "node scripts/check-budgets.mjs",
+    "check": "npm run typecheck && npm run build && npm test && npm run budget",
     "benchmark": "node benchmarks/run.mjs"
   },
   "devDependencies": {

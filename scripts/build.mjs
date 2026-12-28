@@ -105,6 +105,17 @@ await Promise.all([
     },
   }),
   esbuild.build({
+    entryPoints: [path.join(root, "src/budget.ts")],
+    outfile: path.join(distDir, "budget.mjs"),
+    bundle: false,
+    format: "esm",
+    platform: "node",
+    target: ["es2022"],
+    banner: {
+      js: "// Faro — Bundle-size budget & tree-shaking verifier (built from src/budget.ts)",
+    },
+  }),
+  esbuild.build({
     entryPoints: [path.join(root, "worker/index.ts")],
     outfile: path.join(root, "worker/index.js"),
     bundle: true,
@@ -147,6 +158,7 @@ await Promise.all(
     path.join(distDir, "vite.mjs"),
     path.join(distDir, "nuxt.mjs"),
     path.join(distDir, "init.mjs"),
+    path.join(distDir, "budget.mjs"),
     path.join(root, "worker/index.js"),
     path.join(root, "bin/faro.mjs"),
   ].map((file) => execFileAsync(process.execPath, ["--check", file])),
@@ -159,8 +171,9 @@ const hydrogenBytes = fs.statSync(path.join(distDir, "hydrogen.mjs")).size;
 const viteBytes = fs.statSync(path.join(distDir, "vite.mjs")).size;
 const nuxtBytes = fs.statSync(path.join(distDir, "nuxt.mjs")).size;
 const initBytes = fs.statSync(path.join(distDir, "init.mjs")).size;
+const budgetBytes = fs.statSync(path.join(distDir, "budget.mjs")).size;
 const workerBytes = fs.statSync(path.join(root, "worker/index.js")).size;
 
 console.log(
-  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), dist/hydrogen.mjs (${hydrogenBytes} B), dist/vite.mjs (${viteBytes} B), dist/nuxt.mjs (${nuxtBytes} B), dist/init.mjs (${initBytes} B), worker/index.js (${workerBytes} B)`,
+  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), dist/hydrogen.mjs (${hydrogenBytes} B), dist/vite.mjs (${viteBytes} B), dist/nuxt.mjs (${nuxtBytes} B), dist/init.mjs (${initBytes} B), dist/budget.mjs (${budgetBytes} B), worker/index.js (${workerBytes} B)`,
 );

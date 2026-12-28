@@ -94,7 +94,7 @@ export interface VerifyRumReport {
   readonly rum: RumCollectorOutcome;
 }
 
-const VALID_JS_MIME_TYPES = new Set<string>([
+const VALID_JS_MIME_TYPES = /* @__PURE__ */ new Set<string>([
   "application/javascript",
   "text/javascript",
   "application/x-javascript",

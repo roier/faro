@@ -19,10 +19,15 @@ const LEGACY_TARGETS = [
   "Object.hasOwn",
   "Object.fromEntries"
 ];
-const TARGET_ALTERNATION = LEGACY_TARGETS.map(
-  (t) => t.replace(/\./g, "\\.")
-).join("|");
-function buildOwnerMethodClauses() {
+const UPSTREAM_RUM_RE = /https:\\?\/\\?\/cloudflareinsights\.com\\?\/cdn-cgi\\?\/rum/g;
+let cachedMatchers;
+let cachedRegexPrecedingKeywords;
+let cachedEncoder;
+function getStripMatchers() {
+  if (cachedMatchers) return cachedMatchers;
+  const targetAlternation = LEGACY_TARGETS.map(
+    (t) => t.replace(/\./g, "\\.")
+  ).join("|");
   const byOwner = /* @__PURE__ */ new Map();
   for (const target of LEGACY_TARGETS) {
     const dot = target.lastIndexOf(".");
@@ -42,77 +47,73 @@ function buildOwnerMethodClauses() {
     );
     inParts.push(`["'](${methodAlt})["']\\s*in\\s+(${escOwner})(?![.\\w$])`);
   }
-  return {
-    definePropertyClause: defineParts.join("|"),
-    inGuardClause: inParts.join("|")
+  const definePropertyClause = defineParts.join("|");
+  const inGuardClause = inParts.join("|");
+  const negatedGuardSrc = `(?:["']function["']\\s*!==?\\s*typeof\\s+(${targetAlternation})(?![.(\\w$])|typeof\\s+(${targetAlternation})(?![.(\\w$])\\s*!==?\\s*["']function["']|(?:void\\s+0|undefined|null)\\s*===?\\s*(${targetAlternation})(?![.(\\w$])|(${targetAlternation})(?![.(\\w$])\\s*===?\\s*(?:void\\s+0|undefined|null)|!(${targetAlternation})(?![.(\\w$])|!\\(\\s*(?:${inGuardClause})\\s*\\))`;
+  const positiveGuardSrc = `(?:["']function["']\\s*===?\\s*typeof\\s+(${targetAlternation})(?![.(\\w$])|typeof\\s+(${targetAlternation})(?![.(\\w$])\\s*===?\\s*["']function["']|(?:${inGuardClause})|(${targetAlternation})(?![.(\\w$]))`;
+  const noopExprSrc = `(?:void\\s+0|undefined|null|0|!1|false|""|'')`;
+  cachedMatchers = {
+    earlyReturnIifeRe: new RegExp(
+      `(?:!\\s*)?(?:\\(\\s*(?:function\\s*\\([^)]*\\)|\\([^)]*\\)\\s*=>)\\s*\\{|function\\s*\\([^)]*\\)\\s*\\{)\\s*if\\s*\\(\\s*${positiveGuardSrc}\\s*\\)\\s*(?:\\{\\s*return(?:\\s+void\\s+0)?\\s*;?\\s*\\}|return(?:\\s+void\\s+0)?\\s*;)`,
+      "g"
+    ),
+    negatedTernaryHeadRe: new RegExp(`${negatedGuardSrc}\\s*\\?\\s*`, "g"),
+    positiveTernaryHeadRe: new RegExp(
+      `${positiveGuardSrc}\\s*\\?\\s*${noopExprSrc}\\s*:\\s*`,
+      "g"
+    ),
+    ternaryNoopTailRe: new RegExp(`^\\s*:\\s*${noopExprSrc}(?![.\\w$([])`),
+    guardedDefinePropertyRe: new RegExp(
+      `(?:${negatedGuardSrc}\\s*&&|${positiveGuardSrc}\\s*\\|\\|)\\s*Object\\.defineProperty\\s*\\(`,
+      "g"
+    ),
+    guardedExprHeadRe: new RegExp(
+      `(?:${negatedGuardSrc}\\s*&&|${positiveGuardSrc}\\s*\\|\\|)\\s*`,
+      "g"
+    ),
+    guardedIfBlockRe: new RegExp(
+      `if\\s*\\(\\s*${negatedGuardSrc}\\s*\\)\\s*\\{`,
+      "g"
+    ),
+    guardedIfSingleRe: new RegExp(
+      `if\\s*\\(\\s*${negatedGuardSrc}\\s*\\)\\s*`,
+      "g"
+    ),
+    directAssignRe: new RegExp(`(${targetAlternation})\\s*=(?!=)`, "g"),
+    targetAssignStartRe: new RegExp(`^(${targetAlternation})\\s*=(?!=)\\s*`),
+    detectPolyfillRe: new RegExp(
+      `(?:${definePropertyClause}|(?:typeof\\s+|!)(${targetAlternation})(?![.(\\w$])|(${targetAlternation})\\s*=(?!=))`,
+      "g"
+    )
   };
+  return cachedMatchers;
 }
-const { definePropertyClause, inGuardClause } = buildOwnerMethodClauses();
-const NEGATED_GUARD_SRC = `(?:["']function["']\\s*!==?\\s*typeof\\s+(${TARGET_ALTERNATION})(?![.(\\w$])|typeof\\s+(${TARGET_ALTERNATION})(?![.(\\w$])\\s*!==?\\s*["']function["']|(?:void\\s+0|undefined|null)\\s*===?\\s*(${TARGET_ALTERNATION})(?![.(\\w$])|(${TARGET_ALTERNATION})(?![.(\\w$])\\s*===?\\s*(?:void\\s+0|undefined|null)|!(${TARGET_ALTERNATION})(?![.(\\w$])|!\\(\\s*(?:${inGuardClause})\\s*\\))`;
-const POSITIVE_GUARD_SRC = `(?:["']function["']\\s*===?\\s*typeof\\s+(${TARGET_ALTERNATION})(?![.(\\w$])|typeof\\s+(${TARGET_ALTERNATION})(?![.(\\w$])\\s*===?\\s*["']function["']|(?:${inGuardClause})|(${TARGET_ALTERNATION})(?![.(\\w$]))`;
-const NOOP_EXPR_SRC = `(?:void\\s+0|undefined|null|0|!1|false|""|'')`;
-const EARLY_RETURN_IIFE_RE = new RegExp(
-  `(?:!\\s*)?(?:\\(\\s*(?:function\\s*\\([^)]*\\)|\\([^)]*\\)\\s*=>)\\s*\\{|function\\s*\\([^)]*\\)\\s*\\{)\\s*if\\s*\\(\\s*${POSITIVE_GUARD_SRC}\\s*\\)\\s*(?:\\{\\s*return(?:\\s+void\\s+0)?\\s*;?\\s*\\}|return(?:\\s+void\\s+0)?\\s*;)`,
-  "g"
-);
-const NEGATED_TERNARY_HEAD_RE = new RegExp(
-  `${NEGATED_GUARD_SRC}\\s*\\?\\s*`,
-  "g"
-);
-const POSITIVE_TERNARY_HEAD_RE = new RegExp(
-  `${POSITIVE_GUARD_SRC}\\s*\\?\\s*${NOOP_EXPR_SRC}\\s*:\\s*`,
-  "g"
-);
-const TERNARY_NOOP_TAIL_RE = new RegExp(
-  `^\\s*:\\s*${NOOP_EXPR_SRC}(?![.\\w$([])`
-);
-const GUARDED_DEFINE_PROPERTY_RE = new RegExp(
-  `(?:${NEGATED_GUARD_SRC}\\s*&&|${POSITIVE_GUARD_SRC}\\s*\\|\\|)\\s*Object\\.defineProperty\\s*\\(`,
-  "g"
-);
-const GUARDED_EXPR_HEAD_RE = new RegExp(
-  `(?:${NEGATED_GUARD_SRC}\\s*&&|${POSITIVE_GUARD_SRC}\\s*\\|\\|)\\s*`,
-  "g"
-);
-const GUARDED_IF_BLOCK_RE = new RegExp(
-  `if\\s*\\(\\s*${NEGATED_GUARD_SRC}\\s*\\)\\s*\\{`,
-  "g"
-);
-const GUARDED_IF_SINGLE_RE = new RegExp(
-  `if\\s*\\(\\s*${NEGATED_GUARD_SRC}\\s*\\)\\s*`,
-  "g"
-);
-const DIRECT_ASSIGN_RE = new RegExp(
-  `(${TARGET_ALTERNATION})\\s*=(?!=)`,
-  "g"
-);
-const TARGET_ASSIGN_START_RE = new RegExp(
-  `^(${TARGET_ALTERNATION})\\s*=(?!=)\\s*`
-);
-const DETECT_POLYFILL_RE = new RegExp(
-  `(?:${definePropertyClause}|(?:typeof\\s+|!)(${TARGET_ALTERNATION})(?![.(\\w$])|(${TARGET_ALTERNATION})\\s*=(?!=))`,
-  "g"
-);
-const UPSTREAM_RUM_RE = /https:\\?\/\\?\/cloudflareinsights\.com\\?\/cdn-cgi\\?\/rum/g;
-const REGEX_PRECEDING_KEYWORDS = /* @__PURE__ */ new Set([
-  "return",
-  "typeof",
-  "void",
-  "case",
-  "in",
-  "instanceof",
-  "new",
-  "throw",
-  "else",
-  "do",
-  "delete",
-  "of",
-  "yield",
-  "await"
-]);
-const encoder = new TextEncoder();
+function getRegexPrecedingKeywords() {
+  if (!cachedRegexPrecedingKeywords) {
+    cachedRegexPrecedingKeywords = /* @__PURE__ */ new Set([
+      "return",
+      "typeof",
+      "void",
+      "case",
+      "in",
+      "instanceof",
+      "new",
+      "throw",
+      "else",
+      "do",
+      "delete",
+      "of",
+      "yield",
+      "await"
+    ]);
+  }
+  return cachedRegexPrecedingKeywords;
+}
 function byteLength(str) {
-  return encoder.encode(str).byteLength;
+  if (!cachedEncoder) {
+    cachedEncoder = new TextEncoder();
+  }
+  return cachedEncoder.encode(str).byteLength;
 }
 function extractTargetFromMatch(match) {
   for (let i = 1; i < match.length; i++) {
@@ -139,7 +140,7 @@ function isRegexStart(source, slashIdx) {
     let start = j;
     while (start > 0 && isIdentChar(source[start - 1])) start -= 1;
     const word = source.slice(start, j + 1);
-    return REGEX_PRECEDING_KEYWORDS.has(word);
+    return getRegexPrecedingKeywords().has(word);
   }
   return false;
 }
@@ -283,7 +284,7 @@ function matchPolyfillExprEnd(source, startIdx, allowUnparenthesizedAssign) {
     return null;
   }
   if (allowUnparenthesizedAssign) {
-    const assignMatch = rest.match(TARGET_ASSIGN_START_RE);
+    const assignMatch = rest.match(getStripMatchers().targetAssignStartRe);
     if (assignMatch) {
       const rhsStart = idx + assignMatch[0].length;
       const fnEnd = matchFunctionLiteralEnd(source, rhsStart);
@@ -295,9 +296,10 @@ function matchPolyfillExprEnd(source, startIdx, allowUnparenthesizedAssign) {
   return null;
 }
 function isPolyfillBody(inner) {
-  DETECT_POLYFILL_RE.lastIndex = 0;
-  const detected = DETECT_POLYFILL_RE.test(inner);
-  DETECT_POLYFILL_RE.lastIndex = 0;
+  const { detectPolyfillRe } = getStripMatchers();
+  detectPolyfillRe.lastIndex = 0;
+  const detected = detectPolyfillRe.test(inner);
+  detectPolyfillRe.lastIndex = 0;
   return detected;
 }
 function isSafeExpressionBoundary(source, nextIdx) {
@@ -321,7 +323,8 @@ function stripEarlyReturnIifes(source) {
   let result = "";
   let lastIdx = 0;
   const matches = [];
-  for (const match of source.matchAll(EARLY_RETURN_IIFE_RE)) {
+  const { earlyReturnIifeRe } = getStripMatchers();
+  for (const match of source.matchAll(earlyReturnIifeRe)) {
     const startIdx = match.index;
     if (startIdx === void 0 || startIdx < lastIdx) continue;
     const head = match[0];
@@ -373,16 +376,17 @@ function stripEarlyReturnIifes(source) {
 function stripGuardedTernaries(source) {
   let code = source;
   const matches = [];
+  const { negatedTernaryHeadRe, positiveTernaryHeadRe, ternaryNoopTailRe } = getStripMatchers();
   {
     let result = "";
     let lastIdx = 0;
-    for (const match of code.matchAll(NEGATED_TERNARY_HEAD_RE)) {
+    for (const match of code.matchAll(negatedTernaryHeadRe)) {
       const startIdx = match.index;
       if (startIdx === void 0 || startIdx < lastIdx) continue;
       const exprStart = startIdx + match[0].length;
       const expr = matchPolyfillExprEnd(code, exprStart, true);
       if (!expr) continue;
-      const tail = code.slice(expr.endIdx + 1).match(TERNARY_NOOP_TAIL_RE);
+      const tail = code.slice(expr.endIdx + 1).match(ternaryNoopTailRe);
       if (!tail) continue;
       const endIdx = expr.endIdx + tail[0].length;
       const matchedSnippet = code.slice(startIdx, endIdx + 1);
@@ -400,7 +404,7 @@ function stripGuardedTernaries(source) {
   {
     let result = "";
     let lastIdx = 0;
-    for (const match of code.matchAll(POSITIVE_TERNARY_HEAD_RE)) {
+    for (const match of code.matchAll(positiveTernaryHeadRe)) {
       const startIdx = match.index;
       if (startIdx === void 0 || startIdx < lastIdx) continue;
       const exprStart = startIdx + match[0].length;
@@ -447,7 +451,8 @@ function stripGuardedExpressions(source) {
   let result = "";
   let lastIdx = 0;
   const matches = [];
-  for (const match of source.matchAll(GUARDED_EXPR_HEAD_RE)) {
+  const { guardedExprHeadRe } = getStripMatchers();
+  for (const match of source.matchAll(guardedExprHeadRe)) {
     const startIdx = match.index;
     if (startIdx === void 0 || startIdx < lastIdx) continue;
     const exprStart = startIdx + match[0].length;
@@ -469,7 +474,8 @@ function stripBracelessIfStatements(source) {
   let result = "";
   let lastIdx = 0;
   const matches = [];
-  for (const match of source.matchAll(GUARDED_IF_SINGLE_RE)) {
+  const { guardedIfSingleRe } = getStripMatchers();
+  for (const match of source.matchAll(guardedIfSingleRe)) {
     const startIdx = match.index;
     if (startIdx === void 0 || startIdx < lastIdx) continue;
     const stmtStart = startIdx + match[0].length;
@@ -492,7 +498,8 @@ function stripDirectAssignments(source) {
   let result = "";
   let lastIdx = 0;
   const matches = [];
-  for (const match of source.matchAll(DIRECT_ASSIGN_RE)) {
+  const { directAssignRe } = getStripMatchers();
+  for (const match of source.matchAll(directAssignRe)) {
     const startIdx = match.index;
     if (startIdx === void 0 || startIdx < lastIdx) continue;
     const target = match[1] ?? "unknown";
@@ -522,8 +529,9 @@ function stripDirectAssignments(source) {
   return { code: result, matches };
 }
 function findRemainingPolyfills(source) {
+  const { detectPolyfillRe } = getStripMatchers();
   const found = /* @__PURE__ */ new Set();
-  for (const match of source.matchAll(DETECT_POLYFILL_RE)) {
+  for (const match of source.matchAll(detectPolyfillRe)) {
     const named = match[1] ?? match[2];
     if (named) {
       found.add(named);
@@ -546,6 +554,7 @@ function stripCloudflareBeacon(source, options = {}) {
   const originalBytes = byteLength(source);
   let code = source;
   const matches = [];
+  const { guardedDefinePropertyRe, guardedIfBlockRe } = getStripMatchers();
   const earlyIife = stripEarlyReturnIifes(code);
   code = earlyIife.code;
   matches.push(...earlyIife.matches);
@@ -554,7 +563,7 @@ function stripCloudflareBeacon(source, options = {}) {
   matches.push(...ternaries.matches);
   const defProp = stripBalancedPattern(
     code,
-    GUARDED_DEFINE_PROPERTY_RE,
+    guardedDefinePropertyRe,
     "(",
     ")",
     "void 0",
@@ -567,7 +576,7 @@ function stripCloudflareBeacon(source, options = {}) {
   matches.push(...guardedExprs.matches);
   const ifBlock = stripBalancedPattern(
     code,
-    GUARDED_IF_BLOCK_RE,
+    guardedIfBlockRe,
     "{",
     "}",
     "",

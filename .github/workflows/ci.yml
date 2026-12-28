@@ -39,8 +39,8 @@ jobs:
       - name: Install dev dependencies
         run: npm ci
 
-      - name: Typecheck, build, and test
-        run: npm run typecheck && npm run build && npm test
+      - name: Typecheck, build, test, and enforce bundle-size & tree-shaking budgets
+        run: npm run typecheck && npm run build && npm test && npm run budget
 
   upstream-drift:
     name: Live Upstream beacon.min.js Drift Check

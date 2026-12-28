@@ -5,6 +5,20 @@ All notable changes to **[@roier/faro](https://github.com/roier/faro)** will be 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-28
+
+### Added
+- **Bundle-Size Budget & Tree-Shaking CI Gate (`@roier/faro/budget`, `src/budget.ts` -> `dist/budget.{mjs,d.ts}`, `scripts/check-budgets.mjs`)**:
+  - Added strict TypeScript bundle budget and tree-shaking verifier (`FARO_BUNDLE_BUDGETS`, `FARO_TREESHAKE_CASES`, `measureArtifactSizes()`, `checkBundleBudgets()`, `checkTreeShaking()`, `runBudgetGate()`, `formatBudgetGateReport()`) with complete `.d.ts` declarations.
+  - Enforces raw and level-9 gzip byte budgets across every entrypoint (`dist/*.mjs` and `worker/index.js`), rejects unbudgeted `dist/*.mjs` artifacts, checks `"sideEffects": false`, and verifies 0-byte bare-import elimination plus tight selective-export ceilings via `esbuild` across all subpaths.
+  - Added `npm run budget`, `npm run check`, and CI enforcement in `.github/workflows/ci.yml` (writing Markdown budget & tree-shaking tables to `$GITHUB_STEP_SUMMARY`).
+
+### Changed
+- **Zero-Side-Effect Purity & Tree-Shaking Optimizations (`package.json`, `src/strip.ts`, `src/verify.ts`, `src/nuxt.ts`)**:
+  - Declared `"sideEffects": false` and added `./budget` subpath export in `package.json`.
+  - Refactored `src/strip.ts` to lazily initialize compiled polyfill `RegExp` matchers, keyword `Set`, and `TextEncoder` on first use instead of module evaluation, marked `VALID_JS_MIME_TYPES` in `src/verify.ts` and `faroNuxt` metadata binding in `src/nuxt.ts` with `/* @__PURE__ */`, cutting selective-import bundled footprints by up to 96–99% (e.g., `createNuxtBeaconAttributes` `10,554 B -> 393 B`, `DEFAULT_ENDPOINT` `3,724 B -> 37 B`, and `0 B` bare imports across every `dist/*.mjs`).
+  - Updated `scripts/build.mjs`, `test/faro.test.mjs`, `README.md`, and `ROADMAP.md`.
+
 ## [1.7.0] - 2026-12-23
 
 ### Added

@@ -304,14 +304,22 @@ For programmatic framework detection and config/`_headers` scaffolding, import f
 import { generateInitPlan, applyInitPlan } from "@roier/faro/init";
 ```
 
+For programmatic bundle-size budget and tree-shaking checks, import from `@roier/faro/budget`:
+
+```ts
+import { runBudgetGate, formatBudgetGateReport } from "@roier/faro/budget";
+```
+
 ---
 
 ## Development, Build & Tests
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsgo --noEmit)
-npm run build       # Emits dist/{strip,verify,astro,hydrogen,vite,nuxt,init}.{mjs,d.ts} & worker/index.js
-npm test            # Live Cloudflare beacon.min.js + Worker + CLI (--init/--verify-rum) + Astro + Hydrogen + Vite + Nuxt suite
+npm run build       # Emits dist/{strip,verify,astro,hydrogen,vite,nuxt,init,budget}.{mjs,d.ts} & worker/index.js
+npm test            # Live Cloudflare beacon.min.js + Worker + CLI (--init/--verify-rum) + Astro + Hydrogen + Vite + Nuxt + Budget suite
+npm run budget      # Enforces per-entrypoint raw/gzip budgets & esbuild tree-shaking probes
+npm run check       # Runs typecheck + build + test + budget end-to-end
 npm run benchmark   # Reproducible raw / gzip / brotli / latency benchmark
 ```
 

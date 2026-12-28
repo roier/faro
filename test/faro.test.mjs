@@ -61,6 +61,15 @@ import {
   generateInitPlan,
   isSupportedInitFramework,
 } from "../dist/init.mjs";
+import {
+  FARO_BUNDLE_BUDGETS,
+  FARO_TREESHAKE_CASES,
+  checkBundleBudgets,
+  checkTreeShaking,
+  formatBudgetGateReport,
+  measureArtifactSizes,
+  runBudgetGate,
+} from "../dist/budget.mjs";
 import worker from "../worker/index.js";
 
 const execFileAsync = promisify(execFile);
@@ -1803,5 +1812,105 @@ describe("Faro CLI --init project scaffolder (@roier/faro/init)", () => {
     } finally {
       await fs.rm(tmpRoot, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Faro bundle-size budgets & tree-shaking CI gate (@roier/faro/budget)", () => {
+  it("passes per-entrypoint raw/gzip budgets and zero-side-effect tree-shaking checks", async () => {
+    const pkgJson = JSON.parse(
+      await fs.readFile(path.join(rootDir, "package.json"), "utf8"),
+    );
+    assert.equal(pkgJson.sideEffects, false);
+
+    const report = await runBudgetGate({ rootDir });
+    assert.equal(report.ok, true);
+    assert.equal(report.budgets.ok, true);
+    assert.deepEqual(report.budgets.unbudgetedFiles, []);
+    assert.deepEqual(report.budgets.missingFiles, []);
+    assert.equal(report.budgets.artifacts.length, FARO_BUNDLE_BUDGETS.length);
+    assert.equal(report.treeShaking.ok, true);
+    assert.equal(report.treeShaking.sideEffectsFlagValid, true);
+    assert.equal(report.treeShaking.cases.length, FARO_TREESHAKE_CASES.length);
+
+    const cliText = formatBudgetGateReport(report);
+    assert.match(cliText, /Per-entrypoint size budgets/);
+    assert.match(cliText, /Tree-shaking probes/);
+
+    const mdText = formatBudgetGateReport(report, { markdown: true });
+    assert.match(mdText, /### Faro Bundle-Size Budget & Tree-Shaking Gate/);
+    assert.match(mdText, /\| Entrypoint \| Raw \| Raw Budget \|/);
+  });
+
+  it("flags over-budget artifacts, unbudgeted dist/*.mjs files, and retained side effects", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "faro-budget-"));
+    try {
+      await fs.mkdir(path.join(tmpRoot, "dist"), { recursive: true });
+      await fs.mkdir(path.join(tmpRoot, "worker"), { recursive: true });
+      await fs.writeFile(
+        path.join(tmpRoot, "package.json"),
+        JSON.stringify({ name: "budget-test", type: "module" }),
+        "utf8",
+      );
+      await fs.writeFile(
+        path.join(tmpRoot, "dist/a.mjs"),
+        'export const A = "hello";\n',
+        "utf8",
+      );
+      await fs.writeFile(
+        path.join(tmpRoot, "dist/extra.mjs"),
+        'console.log("side-effect");\n',
+        "utf8",
+      );
+      await fs.writeFile(
+        path.join(tmpRoot, "worker/index.js"),
+        "export default {};\n",
+        "utf8",
+      );
+
+      const metrics = await measureArtifactSizes(path.join(tmpRoot, "dist/a.mjs"));
+      assert.ok(metrics.rawBytes > 0);
+      assert.ok(metrics.gzipBytes > 0);
+      assert.ok(metrics.brotliBytes > 0);
+
+      const budgetResult = await checkBundleBudgets(tmpRoot, [
+        { file: "dist/a.mjs", maxRawBytes: 5, maxGzipBytes: 5 },
+        { file: "worker/index.js", maxRawBytes: 100, maxGzipBytes: 100 },
+      ]);
+      assert.equal(budgetResult.ok, false);
+      assert.deepEqual(budgetResult.unbudgetedFiles, ["dist/extra.mjs"]);
+      assert.equal(budgetResult.artifacts[0]?.ok, false);
+      assert.match(budgetResult.artifacts[0]?.violations.join(" ") ?? "", /exceeds budget/);
+
+      const treeShakeResult = await checkTreeShaking(tmpRoot, [
+        {
+          name: "side-effect-leak",
+          code: 'import "./dist/extra.mjs";',
+          maxBytes: 0,
+          maxGzipBytes: 0,
+        },
+      ]);
+      assert.equal(treeShakeResult.ok, false);
+      assert.equal(treeShakeResult.sideEffectsFlagValid, false);
+      assert.equal(treeShakeResult.cases[0]?.ok, false);
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces `npm run budget` in .github/workflows/ci.yml and runs scripts/check-budgets.mjs --json", async () => {
+    const ciYml = await fs.readFile(
+      path.join(rootDir, ".github/workflows/ci.yml"),
+      "utf8",
+    );
+    assert.match(ciYml, /npm run budget/);
+
+    const budgetScript = path.join(rootDir, "scripts/check-budgets.mjs");
+    const jsonOut = execFileSync(process.execPath, [budgetScript, "--json"], {
+      encoding: "utf8",
+    });
+    const parsed = JSON.parse(jsonOut);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.budgets.ok, true);
+    assert.equal(parsed.treeShaking.ok, true);
   });
 });
