@@ -1,6 +1,6 @@
 {
   "name": "@roier/faro",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Fix Lighthouse 'Legacy JavaScript' with Cloudflare Web Analytics — Framework-agnostic Cloudflare Worker + zero-dependency CLI",
   "license": "MIT",
   "author": "Roier <https://lab.roier.systems>",
@@ -62,6 +62,11 @@
       "types": "./dist/nuxt.d.ts",
       "import": "./dist/nuxt.mjs",
       "default": "./dist/nuxt.mjs"
+    },
+    "./next": {
+      "types": "./dist/next.d.ts",
+      "import": "./dist/next.mjs",
+      "default": "./dist/next.mjs"
     },
     "./init": {
       "types": "./dist/init.d.ts",

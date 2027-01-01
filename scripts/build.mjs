@@ -94,6 +94,17 @@ await Promise.all([
     },
   }),
   esbuild.build({
+    entryPoints: [path.join(root, "src/next.ts")],
+    outfile: path.join(distDir, "next.mjs"),
+    bundle: false,
+    format: "esm",
+    platform: "neutral",
+    target: ["es2022"],
+    banner: {
+      js: "// Faro — Next.js App Router & Route Handler adapter (built from src/next.ts)",
+    },
+  }),
+  esbuild.build({
     entryPoints: [path.join(root, "src/init.ts")],
     outfile: path.join(distDir, "init.mjs"),
     bundle: false,
@@ -139,8 +150,8 @@ for (const entry of fs.readdirSync(distDir)) {
   }
 }
 
-// 3. Rewrite `./strip.ts` -> `./strip.mjs` in dist/verify.mjs, dist/astro.mjs, dist/vite.mjs, dist/nuxt.mjs, and dist/init.mjs
-for (const entry of ["verify.mjs", "astro.mjs", "vite.mjs", "nuxt.mjs", "init.mjs"]) {
+// 3. Rewrite `./strip.ts` -> `./strip.mjs` in dist/verify.mjs, dist/astro.mjs, dist/vite.mjs, dist/nuxt.mjs, dist/next.mjs, and dist/init.mjs
+for (const entry of ["verify.mjs", "astro.mjs", "vite.mjs", "nuxt.mjs", "next.mjs", "init.mjs"]) {
   const distPath = path.join(distDir, entry);
   const code = fs
     .readFileSync(distPath, "utf8")
@@ -157,6 +168,7 @@ await Promise.all(
     path.join(distDir, "hydrogen.mjs"),
     path.join(distDir, "vite.mjs"),
     path.join(distDir, "nuxt.mjs"),
+    path.join(distDir, "next.mjs"),
     path.join(distDir, "init.mjs"),
     path.join(distDir, "budget.mjs"),
     path.join(root, "worker/index.js"),
@@ -170,10 +182,11 @@ const astroBytes = fs.statSync(path.join(distDir, "astro.mjs")).size;
 const hydrogenBytes = fs.statSync(path.join(distDir, "hydrogen.mjs")).size;
 const viteBytes = fs.statSync(path.join(distDir, "vite.mjs")).size;
 const nuxtBytes = fs.statSync(path.join(distDir, "nuxt.mjs")).size;
+const nextBytes = fs.statSync(path.join(distDir, "next.mjs")).size;
 const initBytes = fs.statSync(path.join(distDir, "init.mjs")).size;
 const budgetBytes = fs.statSync(path.join(distDir, "budget.mjs")).size;
 const workerBytes = fs.statSync(path.join(root, "worker/index.js")).size;
 
 console.log(
-  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), dist/hydrogen.mjs (${hydrogenBytes} B), dist/vite.mjs (${viteBytes} B), dist/nuxt.mjs (${nuxtBytes} B), dist/init.mjs (${initBytes} B), dist/budget.mjs (${budgetBytes} B), worker/index.js (${workerBytes} B)`,
+  `[faro build] dist/strip.mjs (${stripBytes} B), dist/verify.mjs (${verifyBytes} B), dist/astro.mjs (${astroBytes} B), dist/hydrogen.mjs (${hydrogenBytes} B), dist/vite.mjs (${viteBytes} B), dist/nuxt.mjs (${nuxtBytes} B), dist/next.mjs (${nextBytes} B), dist/init.mjs (${initBytes} B), dist/budget.mjs (${budgetBytes} B), worker/index.js (${workerBytes} B)`,
 );

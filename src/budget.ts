@@ -85,6 +85,7 @@ export const FARO_BUNDLE_BUDGETS: readonly BundleBudgetSpec[] = [
   { file: "dist/hydrogen.mjs", maxRawBytes: 6_500, maxGzipBytes: 2_300 },
   { file: "dist/vite.mjs", maxRawBytes: 14_000, maxGzipBytes: 4_600 },
   { file: "dist/nuxt.mjs", maxRawBytes: 19_000, maxGzipBytes: 5_800 },
+  { file: "dist/next.mjs", maxRawBytes: 16_500, maxGzipBytes: 5_000 },
   { file: "dist/init.mjs", maxRawBytes: 34_000, maxGzipBytes: 8_500 },
   { file: "dist/budget.mjs", maxRawBytes: 16_000, maxGzipBytes: 4_400 },
   { file: "worker/index.js", maxRawBytes: 27_000, maxGzipBytes: 6_400 },
@@ -128,6 +129,12 @@ export const FARO_TREESHAKE_CASES: readonly TreeShakeCaseSpec[] = [
   {
     name: "side-effect-free:dist/nuxt.mjs",
     code: 'import "./dist/nuxt.mjs";',
+    maxBytes: 0,
+    maxGzipBytes: 0,
+  },
+  {
+    name: "side-effect-free:dist/next.mjs",
+    code: 'import "./dist/next.mjs";',
     maxBytes: 0,
     maxGzipBytes: 0,
   },
@@ -191,6 +198,18 @@ export const FARO_TREESHAKE_CASES: readonly TreeShakeCaseSpec[] = [
     requiredPatterns: ["data-cf-beacon"],
     forbiddenPatterns: [
       "nitro:config",
+      "Method Not Allowed",
+      "Array.prototype.findLast",
+    ],
+  },
+  {
+    name: "selective:next:createNextBeaconAttributes",
+    code: 'import { createNextBeaconAttributes } from "./dist/next.mjs"; console.log(createNextBeaconAttributes);',
+    maxBytes: 650,
+    maxGzipBytes: 420,
+    requiredPatterns: ["data-cf-beacon"],
+    forbiddenPatterns: [
+      "createNextMetricsHandler",
       "Method Not Allowed",
       "Array.prototype.findLast",
     ],

@@ -53,6 +53,20 @@ import faroNuxt, {
   resolveNitroRequestHost,
 } from "../dist/nuxt.mjs";
 import {
+  NEXT_METRICS_RESPONSE_HEADERS,
+  buildNextBeaconLoaderSnippet,
+  createNextBeaconAttributes,
+  createNextCspHeader,
+  createNextMetricsHandler,
+  createNextMetricsHeaderEntry,
+  extractNextBeaconHostname,
+  getNextBeaconProps,
+  isProductionNextBeaconHost,
+  resolveNextBeaconToken,
+  resolveNextRequestHost,
+  withFaroNextHeaders,
+} from "../dist/next.mjs";
+import {
   SUPPORTED_INIT_FRAMEWORKS,
   applyInitPlan,
   buildHeadersSnippet,
@@ -1912,5 +1926,197 @@ describe("Faro bundle-size budgets & tree-shaking CI gate (@roier/faro/budget)",
     assert.equal(parsed.ok, true);
     assert.equal(parsed.budgets.ok, true);
     assert.equal(parsed.treeShaking.ok, true);
+  });
+});
+
+describe("Faro Next.js App Router & Route Handler adapter (@roier/faro/next)", () => {
+  it("serves stripped /metrics.js via createNextMetricsHandler with deduped cache, HEAD, 405, and stale/cold fallback", async () => {
+    let fetchCalls = 0;
+    const handler = createNextMetricsHandler({
+      endpoint: "/rum",
+      cacheTtlSeconds: 60,
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        return new Response(
+          `!function(){if(!Array.prototype.at){Array.prototype.at=function(n){return this[n]}}console.log("https://cloudflareinsights.com/cdn-cgi/rum");}();`,
+          { status: 200 },
+        );
+      },
+    });
+
+    const [resA, resB] = await Promise.all([
+      handler(new Request("https://example.com/metrics.js")),
+      handler(new Request("https://example.com/metrics.js")),
+    ]);
+    assert.equal(fetchCalls, 1);
+    assert.equal(resA.status, 200);
+    assert.equal(resB.status, 200);
+    assert.equal(resA.headers.get("content-type"), NEXT_METRICS_RESPONSE_HEADERS["Content-Type"]);
+    assert.equal(resA.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(resA.headers.get("x-faro-stripped-count"), "1");
+    assert.ok(Number(resA.headers.get("x-faro-saved-bytes")) > 0);
+    const body = await resA.text();
+    assert.equal(body.includes("Array.prototype.at"), false);
+    assert.ok(body.includes("/rum"));
+    await assertValidJsSyntax(body, "next-route-handler");
+
+    // HEAD returns empty body with headers; POST returns 405
+    const headRes = await handler(new Request("https://example.com/metrics.js", { method: "HEAD" }));
+    assert.equal(headRes.status, 200);
+    assert.equal(await headRes.text(), "");
+    const postRes = await handler(new Request("https://example.com/metrics.js", { method: "POST" }));
+    assert.equal(postRes.status, 405);
+    assert.equal(postRes.headers.get("allow"), "GET, HEAD");
+
+    // Stale fallback when TTL is 0 and upstream fails
+    let shouldFail = false;
+    const staleHandler = createNextMetricsHandler({
+      cacheTtlSeconds: 0,
+      fetchImpl: async () => {
+        if (shouldFail) throw new Error("upstream down");
+        return new Response(`console.log("https://cloudflareinsights.com/cdn-cgi/rum");`, { status: 200 });
+      },
+    });
+    const warmRes = await staleHandler();
+    assert.equal(warmRes.status, 200);
+    shouldFail = true;
+    const staleRes = await staleHandler();
+    assert.equal(staleRes.status, 200);
+    assert.equal(staleRes.headers.get("x-faro-fallback"), "1");
+
+    // Cold fallbackCode when initial upstream fetch fails
+    const coldHandler = createNextMetricsHandler({
+      fallbackCode: "/* cached */",
+      fetchImpl: async () => new Response("err", { status: 503 }),
+    });
+    const coldRes = await coldHandler();
+    assert.equal(coldRes.status, 200);
+    assert.equal(coldRes.headers.get("x-faro-fallback"), "1");
+    assert.equal(await coldRes.text(), "/* cached */");
+
+    // 502 when upstream fails with no fallback
+    const failHandler = createNextMetricsHandler({
+      fetchImpl: async () => new Response("err", { status: 502 }),
+    });
+    const failRes = await failHandler();
+    assert.equal(failRes.status, 502);
+  });
+
+  it("wraps next.config.ts headers cleanly with withFaroNextHeaders without duplicating rules", async () => {
+    const customConfig = withFaroNextHeaders({
+      reactStrictMode: true,
+      async headers() {
+        return [
+          {
+            source: "/(.*)",
+            headers: [{ key: "X-Frame-Options", value: "DENY" }],
+          },
+        ];
+      },
+    });
+    assert.equal(customConfig.reactStrictMode, true);
+    const rules = await customConfig.headers();
+    assert.equal(rules.length, 2);
+    assert.equal(rules[0]?.source, "/(.*)");
+    assert.deepEqual(rules[1], createNextMetricsHeaderEntry());
+
+    // Calling twice does not duplicate /metrics.js entry
+    const wrappedTwice = withFaroNextHeaders(customConfig);
+    const twiceRules = await wrappedTwice.headers();
+    assert.equal(twiceRules.length, 2);
+  });
+
+  it("resolves host guards, x-nonce, tokens, CSP headers, and static loader snippets", async () => {
+    assert.equal(extractNextBeaconHostname("Shop.Example.COM:443"), "shop.example.com");
+    assert.equal(isProductionNextBeaconHost("preview-123.vercel.app"), false);
+    assert.equal(isProductionNextBeaconHost("localhost:3000"), false);
+    assert.equal(isProductionNextBeaconHost("www.example.com", { allowedHosts: ["example.com", "*.example.com"] }), true);
+    assert.equal(isProductionNextBeaconHost("beta.example.com", { excludeHosts: ["beta.example.com"] }), false);
+
+    assert.equal(
+      resolveNextBeaconToken({
+        CF_BEACON_TOKEN: "tok_server",
+        NEXT_PUBLIC_CF_BEACON_TOKEN: "tok_public",
+      }),
+      "tok_server",
+    );
+
+    const hdrs = new Headers({
+      "x-forwarded-host": "store.example.com, 10.0.0.1",
+      host: "localhost:3000",
+      "x-nonce": "nonce_next_123",
+    });
+    assert.equal(resolveNextRequestHost(hdrs), "store.example.com");
+
+    const props = getNextBeaconProps({
+      headers: hdrs,
+      env: { CF_BEACON_TOKEN: "tok_next_prod" },
+      endpoint: "/cdn-cgi/rum",
+    });
+    assert.deepEqual(props, {
+      defer: true,
+      nonce: "nonce_next_123",
+      src: "/metrics.js",
+      "data-cf-beacon": JSON.stringify({
+        token: "tok_next_prod",
+        send: { to: "/cdn-cgi/rum" },
+      }),
+    });
+
+    assert.equal(
+      getNextBeaconProps({
+        headers: new Headers({ host: "my-branch.vercel.app" }),
+        env: { CF_BEACON_TOKEN: "tok_next_prod" },
+      }),
+      null,
+    );
+
+    const attrs = createNextBeaconAttributes({ token: "tok_attr", nonce: "n1" });
+    assert.equal(attrs.nonce, "n1");
+    assert.equal(attrs.defer, true);
+
+    const csp = createNextCspHeader({ nonce: "abc123" });
+    assert.match(csp, /script-src 'self' 'nonce-abc123' 'strict-dynamic'/);
+    assert.match(csp, /connect-src 'self'/);
+    assert.equal(csp.includes("cloudflareinsights.com"), false);
+
+    const loader = buildNextBeaconLoaderSnippet({
+      token: "tok</script>",
+      excludeHosts: ["staging.example.com"],
+    });
+    assert.equal(loader.includes("</script>"), false);
+    assert.match(loader, /staging\\\.example\\\.com/);
+    await assertValidJsSyntax(loader, "next-static-loader");
+  });
+
+  it("documents @roier/faro/next cleanly in guides/nextjs.md and emits it in --init", async () => {
+    const guide = await fs.readFile(path.join(rootDir, "guides/nextjs.md"), "utf8");
+    assert.match(guide, /@roier\/faro\/next/);
+    assert.match(guide, /withFaroNextHeaders/);
+    assert.match(guide, /getNextBeaconProps/);
+    assert.match(guide, /createNextMetricsHandler/);
+    assert.match(guide, /createNextCspHeader/);
+    assert.match(guide, /buildNextBeaconLoaderSnippet/);
+    assert.match(guide, /https:\/\/lab\.roier\.systems\/faro/);
+    assert.match(guide, /https:\/\/blog\.roier\.systems\/faro-fixing-cloudflare-legacy-javascript/);
+
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "faro-init-next-"));
+    try {
+      await fs.writeFile(
+        path.join(tmpRoot, "package.json"),
+        JSON.stringify({ dependencies: { next: "^15.0.0", react: "^19.0.0" } }),
+        "utf8",
+      );
+      await fs.writeFile(path.join(tmpRoot, "next.config.ts"), "export default {};\n", "utf8");
+      await fs.writeFile(path.join(tmpRoot, "tsconfig.json"), "{}\n", "utf8");
+
+      const plan = await generateInitPlan({ cwd: tmpRoot, token: "tok_init_next" });
+      assert.equal(plan.detection.framework, "nextjs");
+      assert.ok(plan.snippets.some((s) => s.id === "config" && s.content.includes("withFaroNextHeaders")));
+      assert.ok(plan.snippets.some((s) => s.id === "layout" && s.content.includes("getNextBeaconProps")));
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

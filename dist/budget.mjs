@@ -9,6 +9,7 @@ const FARO_BUNDLE_BUDGETS = [
   { file: "dist/hydrogen.mjs", maxRawBytes: 6500, maxGzipBytes: 2300 },
   { file: "dist/vite.mjs", maxRawBytes: 14e3, maxGzipBytes: 4600 },
   { file: "dist/nuxt.mjs", maxRawBytes: 19e3, maxGzipBytes: 5800 },
+  { file: "dist/next.mjs", maxRawBytes: 16500, maxGzipBytes: 5e3 },
   { file: "dist/init.mjs", maxRawBytes: 34e3, maxGzipBytes: 8500 },
   { file: "dist/budget.mjs", maxRawBytes: 16e3, maxGzipBytes: 4400 },
   { file: "worker/index.js", maxRawBytes: 27e3, maxGzipBytes: 6400 }
@@ -47,6 +48,12 @@ const FARO_TREESHAKE_CASES = [
   {
     name: "side-effect-free:dist/nuxt.mjs",
     code: 'import "./dist/nuxt.mjs";',
+    maxBytes: 0,
+    maxGzipBytes: 0
+  },
+  {
+    name: "side-effect-free:dist/next.mjs",
+    code: 'import "./dist/next.mjs";',
     maxBytes: 0,
     maxGzipBytes: 0
   },
@@ -110,6 +117,18 @@ const FARO_TREESHAKE_CASES = [
     requiredPatterns: ["data-cf-beacon"],
     forbiddenPatterns: [
       "nitro:config",
+      "Method Not Allowed",
+      "Array.prototype.findLast"
+    ]
+  },
+  {
+    name: "selective:next:createNextBeaconAttributes",
+    code: 'import { createNextBeaconAttributes } from "./dist/next.mjs"; console.log(createNextBeaconAttributes);',
+    maxBytes: 650,
+    maxGzipBytes: 420,
+    requiredPatterns: ["data-cf-beacon"],
+    forbiddenPatterns: [
+      "createNextMetricsHandler",
       "Method Not Allowed",
       "Array.prototype.findLast"
     ]

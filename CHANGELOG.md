@@ -5,6 +5,19 @@ All notable changes to **[@roier/faro](https://github.com/roier/faro)** will be 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2027-01-01
+
+### Added
+- **Next.js App Router & Route Handler Adapter (`@roier/faro/next`, `src/next.ts` -> `dist/next.{mjs,d.ts}`)**:
+  - Added zero-dependency, edge-safe (`platform: "neutral"`) strict TypeScript Next.js adapter covering App Router Server Components, Route Handlers, `next.config.ts`, `middleware.ts`, and static exports (`output: "export"`).
+  - Added `createNextMetricsHandler()` for `app/metrics.js/route.ts` with `GET`/`HEAD` support, `405 Method Not Allowed` on unsupported methods, deduplicated upstream fetches, TTL caching, stale/cold fallback (`X-Faro-Fallback: 1`), and `X-Faro-Saved-Bytes` / `X-Faro-Stripped-Count` headers.
+  - Added `withFaroNextHeaders()` and `createNextMetricsHeaderEntry()` for `next.config.ts`, preserving existing sync/async `headers()` rules while configuring `Content-Type`, `Cache-Control`, and `X-Content-Type-Options: nosniff` on `/metrics.js`.
+  - Added `getNextBeaconProps()`, `createNextBeaconAttributes()`, `resolveNextRequestHost()`, `isProductionNextBeaconHost()`, `resolveNextBeaconToken()`, `buildNextBeaconLoaderSnippet()`, and `createNextCspHeader()` with automatic `x-nonce` resolution from `await headers()`, `CF_BEACON_TOKEN` lookup, and `.vercel.app` / `localhost` / preview host suppression.
+
+### Changed
+- Updated `src/init.ts` Next.js scaffolding snippets to use `withFaroNextHeaders` and `getNextBeaconProps` from `@roier/faro/next`.
+- Added `./next` subpath export in `package.json`, `dist/next.{mjs,d.ts}` emit in `scripts/build.mjs`, `dist/next.mjs` bundle-size budget and tree-shaking probes (`0 B` bare import, `493 B` selective import) in `src/budget.ts`, comprehensive unit/integration tests in `test/faro.test.mjs`, and updated `guides/nextjs.md`, `README.md`, and `ROADMAP.md`.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added
